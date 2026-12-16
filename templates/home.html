@@ -1,61 +1,112 @@
 {% extends "base.html" %}
 {% block title %}{{ t('home.title') }}{% endblock %}
-
 {% block content %}
-<section class="hero">
-    <span class="hero-eyebrow">{{ t('home.eyebrow') }}</span>
-    <h1>{{ t('home.heading') }}</h1>
-    <p class="hero-sub">{{ t('home.sub') }}</p>
-    <div class="hero-actions">
+<section class="hero hero-home">
+  <div class="hero-grid">
+    <div class="hero-copy">
+      <span class="hero-eyebrow">{{ t('home.eyebrow') }}</span>
+      <h1>{{ t('home.heading') }}</h1>
+      <p class="hero-sub">{{ t('home.sub') }}</p>
+      <div class="hero-actions">
         <a href="{{ url_for('tasks') }}" class="btn btn-primary">{{ t('home.cta_btn') }}</a>
         <a href="{{ url_for('create') }}" class="btn btn-ghost">{{ t('nav.new_task') }}</a>
+        <a href="{{ url_for('calendar_view') }}" class="btn btn-ghost">{{ t('nav.calendar') }}</a>
+        <a href="{{ url_for('ai_chat') }}" class="btn btn-ghost">{{ t('nav.ai') }}</a>
+      </div>
     </div>
+
+    <div class="hero-preview" aria-hidden="true">
+      <div class="preview-window">
+        <div class="preview-top">
+          <div class="preview-dots"><span></span><span></span><span></span></div>
+          <div class="preview-title">{{ t('tasks.heading') }}</div>
+        </div>
+        <div class="preview-stats">
+          <div class="preview-stat"><strong>8</strong><span>{{ t('stat.total') }}</span></div>
+          <div class="preview-stat"><strong>3</strong><span>{{ t('stat.pending') }}</span></div>
+          <div class="preview-stat"><strong>4</strong><span>{{ t('stat.done') }}</span></div>
+        </div>
+        <div class="preview-list">
+          <div class="preview-task">
+            <span class="preview-check done">✓</span>
+            <div class="preview-task-main">
+              <span class="preview-task-title done">{{ t('home.preview_task1') }}</span>
+              <span class="preview-task-meta">{{ t('status.done') }}</span>
+            </div>
+            <span class="preview-badge p-alta">{{ t('prio.high') }}</span>
+          </div>
+          <div class="preview-task">
+            <span class="preview-check progress">◔</span>
+            <div class="preview-task-main">
+              <span class="preview-task-title">{{ t('home.preview_task2') }}</span>
+              <span class="preview-task-meta">{{ t('status.in_progress') }}</span>
+            </div>
+            <span class="preview-badge p-media">{{ t('prio.medium') }}</span>
+          </div>
+          <div class="preview-task">
+            <span class="preview-check">○</span>
+            <div class="preview-task-main">
+              <span class="preview-task-title">{{ t('home.preview_task3') }}</span>
+              <span class="preview-task-meta">{{ t('status.pending') }}</span>
+            </div>
+            <span class="preview-badge p-baixa">{{ t('prio.low') }}</span>
+          </div>
+        </div>
+        <div class="preview-progress">
+          <div class="preview-progress-label"><span>{{ t('dashboard.progress') }}</span><strong>50%</strong></div>
+          <div class="preview-progress-bar"><span style="width:50%"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
 </section>
 
 <section class="home-section">
-    <div class="section-head">
-        <h2>{{ t('home.features_title') }}</h2>
-    </div>
-    <div class="feature-grid">
-        <article class="feature-card">
-            <span class="feature-icon">✎</span>
-            <h3>{{ t('home.f1_title') }}</h3>
-            <p>{{ t('home.f1_desc') }}</p>
-        </article>
-        <article class="feature-card">
-            <span class="feature-icon">⚑</span>
-            <h3>{{ t('home.f2_title') }}</h3>
-            <p>{{ t('home.f2_desc') }}</p>
-        </article>
-        <article class="feature-card">
-            <span class="feature-icon">⏱</span>
-            <h3>{{ t('home.f3_title') }}</h3>
-            <p>{{ t('home.f3_desc') }}</p>
-        </article>
-        <article class="feature-card">
-            <span class="feature-icon">✓</span>
-            <h3>{{ t('home.f4_title') }}</h3>
-            <p>{{ t('home.f4_desc') }}</p>
-        </article>
-    </div>
+  <div class="section-head">
+    <h2>{{ t('home.features_title') }}</h2>
+  </div>
+  <div class="feature-grid feature-grid-home">
+    <article class="feature-card feature-card-home">
+      <span class="feature-icon">✎</span>
+      <h3>{{ t('home.f1_title') }}</h3>
+      <p>{{ t('home.f1_desc') }}</p>
+    </article>
+    <article class="feature-card feature-card-home">
+      <span class="feature-icon">⚑</span>
+      <h3>{{ t('home.f2_title') }}</h3>
+      <p>{{ t('home.f2_desc') }}</p>
+    </article>
+    <article class="feature-card feature-card-home">
+      <span class="feature-icon">⏱</span>
+      <h3>{{ t('home.f3_title') }}</h3>
+      <p>{{ t('home.f3_desc') }}</p>
+    </article>
+    <article class="feature-card feature-card-home">
+      <span class="feature-icon">✓</span>
+      <h3>{{ t('home.f4_title') }}</h3>
+      <p>{{ t('home.f4_desc') }}</p>
+    </article>
+    <article class="feature-card feature-card-home">
+      <span class="feature-icon">▦</span>
+      <h3>{{ t('home.f5_title') }}</h3>
+      <p>{{ t('home.f5_desc') }}</p>
+    </article>
+    <article class="feature-card feature-card-home">
+      <span class="feature-icon">☑</span>
+      <h3>{{ t('home.f6_title') }}</h3>
+      <p>{{ t('home.f6_desc') }}</p>
+    </article>
+  </div>
 </section>
 
-<section class="home-section">
-    <div class="section-head">
-        <h2>{{ t('home.how_title') }}</h2>
-    </div>
-    <ol class="steps">
-        <li><span class="step-num">1</span> {{ t('home.s1') }}</li>
-        <li><span class="step-num">2</span> {{ t('home.s2') }}</li>
-        <li><span class="step-num">3</span> {{ t('home.s3') }}</li>
-    </ol>
-</section>
-
-<section class="cta-band">
-    <div>
-        <h2>{{ t('home.cta_title') }}</h2>
-        <p>{{ t('home.cta_sub') }}</p>
-    </div>
-    <a href="{{ url_for('tasks') }}" class="btn btn-primary">{{ t('home.cta_btn') }}</a>
+<section class="home-section home-how">
+  <div class="section-head">
+    <h2>{{ t('home.how_title') }}</h2>
+  </div>
+  <ol class="steps steps-home">
+    <li class="step-card"><span class="step-num">1</span><p>{{ t('home.s1') }}</p></li>
+    <li class="step-card"><span class="step-num">2</span><p>{{ t('home.s2') }}</p></li>
+    <li class="step-card"><span class="step-num">3</span><p>{{ t('home.s3') }}</p></li>
+  </ol>
 </section>
 {% endblock %}

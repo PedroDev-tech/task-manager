@@ -1,77 +1,211 @@
 {% extends "base.html" %}
 {% block title %}{{ t('form.title_edit') if task else t('form.title_new') }}{% endblock %}
 {% block breadcrumb %}
-<span class="crumb-sep">/</span>
-<a href="{{ url_for('tasks') }}" class="crumb">{{ t('tasks.crumb') }}</a>
-<span class="crumb-sep">/</span>
-<span class="crumb current">{{ t('form.page_edit') if task else t('form.page_new') }}</span>
+<span class="crumb-sep">/</span><a href="{{ url_for('tasks') }}" class="crumb">{{ t('tasks.crumb') }}</a>
+<span class="crumb-sep">/</span><span class="crumb current">{{ t('form.page_edit') if task else t('form.page_new') }}</span>
 {% endblock %}
-
 {% block content %}
+{% set prefill = request.args if not task else {} %}
 <div class="form-container">
-    <h2>{{ t('form.title_edit') if task else t('form.title_new') }}</h2>
-    <form method="POST" class="task-form" enctype="multipart/form-data">
-        <div class="form-group">
-            <label for="title">{{ t('form.label_title') }}</label>
-            <input type="text" id="title" name="title" value="{{ task.title if task else '' }}" required maxlength="200" placeholder="{{ t('form.ph_title') }}">
+  <h2>{{ t('form.title_edit') if task else t('form.title_new') }}</h2>
+
+  <div class="ai-assist-card">
+    <div class="ai-assist-head">
+      <div>
+        <h3>{{ t('ai.title') }}</h3>
+        <p>{{ t('ai.sub') }}</p>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" id="aiSuggestBtn">{{ t('ai.suggest') }}</button>
+    </div>
+    <div id="aiStatus" class="ai-status" aria-live="polite"></div>
+    <div id="aiPreview" class="ai-preview" hidden>
+      <div class="ai-preview-grid">
+        <div><span class="ai-k">{{ t('form.label_priority') }}</span><strong id="aiPriority"></strong></div>
+        <div><span class="ai-k">{{ t('form.label_due') }}</span><strong id="aiDue"></strong></div>
+        <div><span class="ai-k">{{ t('form.label_recurrence') }}</span><strong id="aiRecurrence"></strong></div>
+        <div><span class="ai-k">{{ t('form.label_tags') }}</span><strong id="aiTags"></strong></div>
+      </div>
+      <div class="ai-subtasks-wrap">
+        <span class="ai-k">{{ t('detail.subtasks') }}</span>
+        <ul id="aiSubtasks" class="ai-subtasks"></ul>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="aiApplyBtn">{{ t('ai.apply') }}</button>
+    </div>
+  </div>
+
+  <form method="POST" class="task-form" enctype="multipart/form-data">
+    <div class="form-group">
+      <label for="title">{{ t('form.label_title') }}</label>
+      <input type="text" id="title" name="title" value="{{ task.title if task else prefill.get('title','') }}" required maxlength="200" placeholder="{{ t('form.ph_title') }}">
+    </div>
+    <div class="form-group">
+      <label for="description">{{ t('form.label_desc') }} <span class="muted" id="descCount"></span></label>
+      <textarea id="description" name="description" rows="5" maxlength="5000" placeholder="{{ t('form.ph_desc') }}">{{ task.description if task else prefill.get('description','') }}</textarea>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label for="priority">{{ t('form.label_priority') }}</label>
+        <select id="priority" name="priority">
+          <option value="baixa" {{ 'selected' if (task and task.priority == 'baixa') or (not task and prefill.get('priority') == 'baixa') }}>{{ t('prio.low') }}</option>
+          <option value="media" {{ 'selected' if (task and task.priority == 'media') or (not task and (not prefill.get('priority') or prefill.get('priority') == 'media')) }}>{{ t('prio.medium') }}</option>
+          <option value="alta" {{ 'selected' if (task and task.priority == 'alta') or (not task and prefill.get('priority') == 'alta') }}>{{ t('prio.high') }}</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="status">{{ t('form.label_status') }}</label>
+        <select id="status" name="status">
+          <option value="pendente" {{ 'selected' if (not task) or (task and task.status == 'pendente') }}>{{ t('status.pending') }}</option>
+          <option value="em_andamento" {{ 'selected' if task and task.status == 'em_andamento' }}>{{ t('status.in_progress') }}</option>
+          <option value="concluida" {{ 'selected' if task and task.status == 'concluida' }}>{{ t('status.done') }}</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="due_date">{{ t('form.label_due') }}</label>
+        <input type="date" id="due_date" name="due_date" value="{{ task.due_date.strftime('%Y-%m-%d') if task and task.due_date else prefill.get('due_date','') }}">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label for="recurrence">{{ t('form.label_recurrence') }}</label>
+        <select id="recurrence" name="recurrence">
+          {% for r in ['nenhuma','diaria','semanal','mensal'] %}
+          <option value="{{ r }}" {{ 'selected' if (task and task.recurrence == r) or (not task and prefill.get('recurrence') == r) }}>{{ t('recurrence.'+r) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group" style="grid-column: span 2;">
+        <label for="tags">{{ t('form.label_tags') }}</label>
+        <input type="text" id="tags" name="tags" value="{{ task.tags|map(attribute='name')|join(', ') if task else prefill.get('tags','') }}" placeholder="{{ t('form.ph_tags') }}" list="all-tags">
+        <datalist id="all-tags">
+          {% for tg in (task.tags if false else []) %}{% endfor %}
+        </datalist>
+        <div class="tag-suggestions" id="tagSuggestions">
+          {% for name in ['trabalho','pessoal','urgente','estudo','casa'] %}
+          <button type="button" class="tag-chip tag-chip-btn" data-tag="{{ name }}">{{ name }}</button>
+          {% endfor %}
         </div>
+      </div>
+    </div>
 
-        <div class="form-group">
-            <label for="description">{{ t('form.label_desc') }}</label>
-            <textarea id="description" name="description" rows="4" placeholder="{{ t('form.ph_desc') }}">{{ task.description if task else '' }}</textarea>
-        </div>
+    <div class="form-group">
+      <label for="subtasks">{{ t('form.label_subtasks') }}</label>
+      <textarea id="subtasks" name="subtasks" rows="4" placeholder="{{ t('form.ph_subtasks') }}">{% if task %}{{ task.subtasks | map(attribute='title') | join('\n') }}{% else %}{{ prefill.get('subtasks','') }}{% endif %}</textarea>
+    </div>
 
-        <div class="form-row">
-            <div class="form-group">
-                <label for="priority">{{ t('form.label_priority') }}</label>
-                <select id="priority" name="priority">
-                    <option value="baixa" {{ 'selected' if task and task.priority == 'baixa' }}>{{ t('prio.low') }}</option>
-                    <option value="media" {{ 'selected' if (not task) or (task and task.priority == 'media') }}>{{ t('prio.medium') }}</option>
-                    <option value="alta" {{ 'selected' if task and task.priority == 'alta' }}>{{ t('prio.high') }}</option>
-                </select>
-            </div>
+    <div class="form-group">
+      <label for="attachments">{{ t('form.label_attachments') }}</label>
+      <input type="file" id="attachments" name="attachments" multiple>
+      <div id="attachmentPreview" class="attachment-preview"></div>
+      {% if task and task.attachments %}
+      <ul class="attachment-list">
+        {% for att in task.attachments %}
+        <li>
+          <a href="{{ url_for('uploaded_file', filename=att.stored_name) }}" target="_blank">{{ att.filename }}</a>
+          <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" style="display:inline">
+            <button type="submit" class="btn btn-sm btn-danger">x</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
 
-            <div class="form-group">
-                <label for="status">{{ t('form.label_status') }}</label>
-                <select id="status" name="status">
-                    <option value="pendente" {{ 'selected' if (not task) or (task and task.status == 'pendente') }}>{{ t('status.pending') }}</option>
-                    <option value="concluida" {{ 'selected' if task and task.status == 'concluida' }}>{{ t('status.done') }}</option>
-                </select>
-            </div>
-
-            <div class="form-group">
-                <label for="due_date">{{ t('form.label_due') }}</label>
-                <input type="date" id="due_date" name="due_date" value="{{ task.due_date.strftime('%Y-%m-%d') if task and task.due_date else '' }}">
-            </div>
-        </div>
-
-        
-        <div class="form-group">
-            <label for="tags">{{ t('form.label_tags') }}</label>
-            <input type="text" id="tags" name="tags" value="{{ task.tags|map(attribute='name')|join(', ') if task else '' }}" placeholder="{{ t('form.ph_tags') }}">
-        </div>
-
-        <div class="form-group">
-            <label for="attachments">{{ t('form.label_attachments') }}</label>
-            <input type="file" id="attachments" name="attachments" multiple>
-            {% if task and task.attachments %}
-            <ul class="attachment-list">
-                {% for att in task.attachments %}
-                <li>
-                    <a href="{{ url_for('uploaded_file', filename=att.stored_name) }}" target="_blank">{{ att.filename }}</a>
-                    <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" style="display:inline">
-                        <button type="submit" class="btn btn-sm btn-danger">x</button>
-                    </form>
-                </li>
-                {% endfor %}
-            </ul>
-            {% endif %}
-        </div>
-
-        <div class="form-actions">
-            <a href="{{ url_for('tasks') }}" class="btn btn-ghost">{{ t('form.cancel') }}</a>
-            <button type="submit" class="btn btn-primary">{{ t('form.save') if task else t('form.create') }}</button>
-        </div>
-    </form>
+    <div class="form-actions">
+      <a href="{{ url_for('tasks') }}" class="btn btn-ghost">{{ t('form.cancel') }}</a>
+      <button type="submit" name="save_and_view" value="1" class="btn btn-ghost">{{ t('form.save_view') }}</button>
+      <button type="submit" class="btn btn-primary">{{ t('form.save') if task else t('form.create') }}</button>
+    </div>
+  </form>
 </div>
+<script>
+  var desc = document.getElementById('description');
+  var count = document.getElementById('descCount');
+  function upd(){ if(count) count.textContent = '(' + (desc.value.length) + ' {{ t("form.chars") }})'; }
+  if (desc){ desc.addEventListener('input', upd); upd(); }
+  document.querySelectorAll('[data-tag]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var input = document.getElementById('tags');
+      var val = input.value.trim();
+      var tag = btn.dataset.tag;
+      var parts = val ? val.split(',').map(s=>s.trim()).filter(Boolean) : [];
+      if (!parts.map(p=>p.toLowerCase()).includes(tag.toLowerCase())) parts.push(tag);
+      input.value = parts.join(', ');
+      input.focus();
+    });
+  });
+  var fileInput = document.getElementById('attachments');
+  var preview = document.getElementById('attachmentPreview');
+  if (fileInput) fileInput.addEventListener('change', function(){
+    preview.innerHTML = '';
+    Array.from(fileInput.files || []).forEach(function(f){
+      var el = document.createElement('div'); el.className='attachment-preview-item';
+      if (f.type.startsWith('image/')) { var img = document.createElement('img'); img.src = URL.createObjectURL(f); img.onload = ()=>URL.revokeObjectURL(img.src); el.appendChild(img); }
+      var name = document.createElement('span'); name.textContent = f.name; el.appendChild(name);
+      preview.appendChild(el);
+    });
+  });
+
+  // AI assistant
+  var aiBtn = document.getElementById('aiSuggestBtn');
+  var aiApply = document.getElementById('aiApplyBtn');
+  var aiStatus = document.getElementById('aiStatus');
+  var aiPreview = document.getElementById('aiPreview');
+  var aiSuggestion = null;
+  var i18n = {
+    missingTitle: {{ t('ai.need_title')|tojson }},
+    thinking: {{ t('ai.thinking')|tojson }},
+    ready: {{ t('ai.ready')|tojson }},
+    error: {{ t('ai.error')|tojson }},
+    applied: {{ t('ai.applied')|tojson }},
+    noDate: {{ t('ai.no_date')|tojson }},
+    prio: {baixa: {{ t('prio.low')|tojson }}, media: {{ t('prio.medium')|tojson }}, alta: {{ t('prio.high')|tojson }}},
+    rec: {nenhuma: {{ t('recurrence.nenhuma')|tojson }}, diaria: {{ t('recurrence.diaria')|tojson }}, semanal: {{ t('recurrence.semanal')|tojson }}, mensal: {{ t('recurrence.mensal')|tojson }}}
+  };
+
+  function setStatus(msg, kind){ if(!aiStatus) return; aiStatus.textContent = msg || ''; aiStatus.className = 'ai-status ' + (kind||''); }
+  function showSuggestion(s){
+    aiSuggestion = s;
+    document.getElementById('aiPriority').textContent = i18n.prio[s.priority] || s.priority;
+    document.getElementById('aiDue').textContent = s.due_date || i18n.noDate;
+    document.getElementById('aiRecurrence').textContent = i18n.rec[s.recurrence] || s.recurrence;
+    document.getElementById('aiTags').textContent = (s.tags || []).join(', ');
+    var ul = document.getElementById('aiSubtasks'); ul.innerHTML='';
+    (s.subtasks || []).forEach(function(st){ var li=document.createElement('li'); li.textContent = st; ul.appendChild(li); });
+    aiPreview.hidden = false;
+  }
+  if (aiBtn) aiBtn.addEventListener('click', async function(){
+    var title = document.getElementById('title').value.trim();
+    var description = document.getElementById('description').value.trim();
+    if (!title){ setStatus(i18n.missingTitle, 'error'); document.getElementById('title').focus(); return; }
+    setStatus(i18n.thinking, 'loading'); aiBtn.disabled = true;
+    try {
+      var res = await fetch({{ url_for('api_ai_suggest')|tojson }}, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({title: title, description: description})
+      });
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'error');
+      showSuggestion(data);
+      setStatus(i18n.ready, 'success');
+    } catch(e) {
+      setStatus((e && e.message) ? e.message : i18n.error, 'error');
+    } finally {
+      aiBtn.disabled = false;
+    }
+  });
+  if (aiApply) aiApply.addEventListener('click', function(){
+    if (!aiSuggestion) return;
+    if (aiSuggestion.priority) document.getElementById('priority').value = aiSuggestion.priority;
+    if (aiSuggestion.due_date) document.getElementById('due_date').value = aiSuggestion.due_date;
+    if (aiSuggestion.recurrence) document.getElementById('recurrence').value = aiSuggestion.recurrence;
+    if (aiSuggestion.tags && aiSuggestion.tags.length) document.getElementById('tags').value = aiSuggestion.tags.join(', ');
+    if (aiSuggestion.subtasks && aiSuggestion.subtasks.length) document.getElementById('subtasks').value = aiSuggestion.subtasks.join('\n');
+    if (aiSuggestion.description && !document.getElementById('description').value.trim()) {
+      document.getElementById('description').value = aiSuggestion.description;
+      upd();
+    }
+    setStatus(i18n.applied, 'success');
+  });
+</script>
 {% endblock %}

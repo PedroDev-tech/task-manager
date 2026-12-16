@@ -1,185 +1,255 @@
 {% extends "base.html" %}
 {% block title %}{{ t('tasks.title') }}{% endblock %}
-{% block breadcrumb %}
-<span class="crumb-sep">/</span>
-<span class="crumb current">{{ t('tasks.crumb') }}</span>
-{% endblock %}
-
+{% block breadcrumb %}<span class="crumb-sep">/</span><span class="crumb current">{{ t('tasks.crumb') }}</span>{% endblock %}
 {% block content %}
 <section class="page-head">
-    <div>
-        <h1>{{ t('tasks.heading') }}</h1>
-        <p class="page-sub">{{ t('tasks.sub') }}</p>
-    </div>
+  <div>
+    <h1>{{ t('tasks.heading') }}</h1>
+    <p class="page-sub">{{ t('tasks.sub') }}</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('export_csv', **request.args.to_dict()) }}">{{ t('export.csv') }}</a>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('export_json', **request.args.to_dict()) }}">{{ t('export.json') }}</a>
+  </div>
 </section>
+
 <section class="stats">
-    <a href="{{ url_for('tasks', status='todas', priority=priority_filter, search=search, sort=sort) }}" class="stat-card stat-total">
-        <span class="stat-number">{{ total }}</span>
-        <span class="stat-label">{{ t('stat.total') }}</span>
-    </a>
-    <a href="{{ url_for('tasks', status='pendentes', priority=priority_filter, search=search, sort=sort) }}" class="stat-card stat-pending">
-        <span class="stat-number">{{ pending }}</span>
-        <span class="stat-label">{{ t('stat.pending') }}</span>
-    </a>
-    <a href="{{ url_for('tasks', status='concluidas', priority=priority_filter, search=search, sort=sort) }}" class="stat-card stat-done">
-        <span class="stat-number">{{ done }}</span>
-        <span class="stat-label">{{ t('stat.done') }}</span>
-    </a>
-    <a href="{{ url_for('tasks', status='atrasadas', priority=priority_filter, search=search, sort=sort) }}" class="stat-card stat-overdue">
-        <span class="stat-number">{{ overdue }}</span>
-        <span class="stat-label">{{ t('stat.overdue') }}</span>
-    </a>
+  <a href="{{ url_for('tasks', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-total"><span class="stat-number">{{ total }}</span><span class="stat-label">{{ t('stat.total') }}</span></a>
+  <a href="{{ url_for('tasks', status='pendentes', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-pending"><span class="stat-number">{{ pending }}</span><span class="stat-label">{{ t('stat.pending') }}</span></a>
+  <a href="{{ url_for('tasks', status='em_andamento', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-progress"><span class="stat-number">{{ in_progress }}</span><span class="stat-label">{{ t('status.in_progress') }}</span></a>
+  <a href="{{ url_for('tasks', status='concluidas', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-done"><span class="stat-number">{{ done }}</span><span class="stat-label">{{ t('stat.done') }}</span></a>
+  <a href="{{ url_for('tasks', status='atrasadas', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-overdue"><span class="stat-number">{{ overdue }}</span><span class="stat-label">{{ t('stat.overdue') }}</span></a>
+</section>
+
+<section class="dashboard-grid">
+  <div class="dash-card">
+    <div class="dash-title">{{ t('dashboard.progress') }}</div>
+    <div class="progress-wrap"><div class="progress-bar"><span style="width:{{ completion_pct }}%"></span></div><span class="progress-text">{{ completion_pct }}%</span></div>
+  </div>
+  <div class="dash-card">
+    <div class="dash-title">{{ t('dashboard.by_status') }}</div>
+    <div class="mini-bars">
+      {% for k,v in status_counts.items() %}
+      <div class="mini-bar-row"><span class="mini-bar-label">{{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[k]) }}</span><div class="mini-bar"><span style="width: {{ (v * 100 / (total or 1))|round(0) }}%"></span></div><span class="mini-bar-val">{{ v }}</span></div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="dash-card">
+    <div class="dash-title">{{ t('dashboard.by_priority') }}</div>
+    <div class="mini-bars">
+      {% for k,v in priority_counts.items() %}
+      <div class="mini-bar-row"><span class="mini-bar-label">{{ t({'alta':'prio.high','media':'prio.medium','baixa':'prio.low'}[k]) }}</span><div class="mini-bar"><span style="width: {{ (v * 100 / (total or 1))|round(0) }}%"></span></div><span class="mini-bar-val">{{ v }}</span></div>
+      {% endfor %}
+    </div>
+  </div>
 </section>
 
 <div class="toolbar">
-    <form class="search-form" method="GET" action="{{ url_for('tasks') }}">
-        <input type="text" name="search" placeholder="{{ t('search.placeholder') }}" value="{{ search }}" class="search-input">
-        <input type="hidden" name="status" value="{{ status_filter }}">
-        <input type="hidden" name="priority" value="{{ priority_filter }}">
-        <input type="hidden" name="sort" value="{{ sort }}">
-        <input type="hidden" name="tag" value="{{ tag_filter }}">
-        <button type="submit" class="btn btn-sm">{{ t('search.button') }}</button>
-        {% if search %}
-        <a href="{{ url_for('tasks', status=status_filter, priority=priority_filter, sort=sort, tag=tag_filter) }}" class="btn btn-sm btn-ghost">{{ t('search.clear') }}</a>
-        {% endif %}
-    </form>
+  <form class="search-form" method="GET" action="{{ url_for('tasks') }}">
+    <input type="text" name="search" placeholder="{{ t('search.placeholder') }}" value="{{ search }}" class="search-input">
+    <input type="hidden" name="status" value="{{ status_filter }}">
+    <input type="hidden" name="priority" value="{{ priority_filter }}">
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="tag" value="{{ tag_filter }}">
+    <input type="hidden" name="due_from" value="{{ due_from }}">
+    <input type="hidden" name="due_to" value="{{ due_to }}">
+    <input type="hidden" name="has_attachment" value="{{ has_attachment }}">
+    <input type="hidden" name="no_due" value="{{ no_due }}">
+    <input type="hidden" name="recurrence" value="{{ recurrence_filter }}">
+    <button type="submit" class="btn btn-sm">{{ t('search.button') }}</button>
+    {% if search or status_filter!='todas' or priority_filter!='todas' or tag_filter or due_from or due_to or has_attachment or no_due or recurrence_filter!='todas' or sort!='created_desc' %}
+    <a href="{{ url_for('tasks', reset=1) }}" class="btn btn-sm btn-ghost">{{ t('filter.clear_all') }}</a>
+    {% endif %}
+  </form>
 
-    <div class="filters">
-        <div class="filter-group">
-            <span class="filter-label">{{ t('filter.priority') }}</span>
-            <a href="{{ url_for('tasks', status=status_filter, priority='todas', search=search, sort=sort, tag=tag_filter) }}" class="filter-btn {{ 'active' if priority_filter == 'todas' }}">{{ t('filter.all') }}</a>
-            <a href="{{ url_for('tasks', status=status_filter, priority='alta', search=search, sort=sort, tag=tag_filter) }}" class="filter-btn {{ 'active' if priority_filter == 'alta' }}">{{ t('prio.high') }}</a>
-            <a href="{{ url_for('tasks', status=status_filter, priority='media', search=search, sort=sort, tag=tag_filter) }}" class="filter-btn {{ 'active' if priority_filter == 'media' }}">{{ t('prio.medium') }}</a>
-            <a href="{{ url_for('tasks', status=status_filter, priority='baixa', search=search, sort=sort, tag=tag_filter) }}" class="filter-btn {{ 'active' if priority_filter == 'baixa' }}">{{ t('prio.low') }}</a>
-        </div>
-        <div class="filter-group">
-            <span class="filter-label">{{ t('filter.sort') }}</span>
-            <a href="{{ url_for('tasks', status=status_filter, priority=priority_filter, search=search, sort='created_desc', tag=tag_filter) }}" class="filter-btn {{ 'active' if sort == 'created_desc' }}">{{ t('sort.recent') }}</a>
-            <a href="{{ url_for('tasks', status=status_filter, priority=priority_filter, search=search, sort='due_asc', tag=tag_filter) }}" class="filter-btn {{ 'active' if sort == 'due_asc' }}">{{ t('sort.due') }}</a>
-            <a href="{{ url_for('tasks', status=status_filter, priority=priority_filter, search=search, sort='priority_desc', tag=tag_filter) }}" class="filter-btn {{ 'active' if sort == 'priority_desc' }}">{{ t('sort.priority') }}</a>
-        </div>
+  <div class="filters">
+    <div class="filter-group">
+      <span class="filter-label">{{ t('filter.status') }}</span>
+      <a href="{{ url_for('tasks', status='todas', priority=priority_filter, search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if status_filter == 'todas' }}">{{ t('filter.all') }}</a>
+      <a href="{{ url_for('tasks', status='pendentes', priority=priority_filter, search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if status_filter == 'pendentes' }}">{{ t('status.pending') }}</a>
+      <a href="{{ url_for('tasks', status='em_andamento', priority=priority_filter, search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if status_filter == 'em_andamento' }}">{{ t('status.in_progress') }}</a>
+      <a href="{{ url_for('tasks', status='concluidas', priority=priority_filter, search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if status_filter == 'concluidas' }}">{{ t('status.done') }}</a>
+      <a href="{{ url_for('tasks', status='atrasadas', priority=priority_filter, search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if status_filter == 'atrasadas' }}">{{ t('stat.overdue') }}</a>
     </div>
+    <div class="filter-group">
+      <span class="filter-label">{{ t('filter.priority') }}</span>
+      <a href="{{ url_for('tasks', status=status_filter, priority='todas', search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if priority_filter == 'todas' }}">{{ t('filter.all') }}</a>
+      <a href="{{ url_for('tasks', status=status_filter, priority='alta', search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if priority_filter == 'alta' }}">{{ t('prio.high') }}</a>
+      <a href="{{ url_for('tasks', status=status_filter, priority='media', search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if priority_filter == 'media' }}">{{ t('prio.medium') }}</a>
+      <a href="{{ url_for('tasks', status=status_filter, priority='baixa', search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if priority_filter == 'baixa' }}">{{ t('prio.low') }}</a>
+    </div>
+    <div class="filter-group">
+      <span class="filter-label">{{ t('filter.sort') }}</span>
+      <a href="{{ url_for('tasks', status=status_filter, priority=priority_filter, search=search, sort='created_desc', tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if sort == 'created_desc' }}">{{ t('sort.recent') }}</a>
+      <a href="{{ url_for('tasks', status=status_filter, priority=priority_filter, search=search, sort='due_asc', tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if sort == 'due_asc' }}">{{ t('sort.due') }}</a>
+      <a href="{{ url_for('tasks', status=status_filter, priority=priority_filter, search=search, sort='priority_desc', tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if sort == 'priority_desc' }}">{{ t('sort.priority') }}</a>
+      <a href="{{ url_for('tasks', status=status_filter, priority=priority_filter, search=search, sort='urgency', tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}" class="filter-btn {{ 'active' if sort == 'urgency' }}">{{ t('sort.urgency') }}</a>
+    </div>
+  </div>
+
+  <details class="advanced-filters" {{ 'open' if due_from or due_to or has_attachment or no_due or recurrence_filter!='todas' }}>
+    <summary>{{ t('filter.advanced') }}</summary>
+    <form method="GET" action="{{ url_for('tasks') }}" class="advanced-filters-form">
+      <input type="hidden" name="status" value="{{ status_filter }}">
+      <input type="hidden" name="priority" value="{{ priority_filter }}">
+      <input type="hidden" name="search" value="{{ search }}">
+      <input type="hidden" name="sort" value="{{ sort }}">
+      <label>{{ t('filter.status') }}
+        <select name="status" class="search-input">
+          <option value="todas" {{ 'selected' if status_filter=='todas' }}>{{ t('filter.all') }}</option>
+          <option value="pendentes" {{ 'selected' if status_filter=='pendentes' }}>{{ t('status.pending') }}</option>
+          <option value="em_andamento" {{ 'selected' if status_filter=='em_andamento' }}>{{ t('status.in_progress') }}</option>
+          <option value="concluidas" {{ 'selected' if status_filter=='concluidas' }}>{{ t('status.done') }}</option>
+          <option value="atrasadas" {{ 'selected' if status_filter=='atrasadas' }}>{{ t('stat.overdue') }}</option>
+          <option value="hoje" {{ 'selected' if status_filter=='hoje' }}>{{ t('nav.today') }}</option>
+        </select>
+      </label>
+      <label>{{ t('form.label_tags') }} <input name="tag" value="{{ tag_filter }}" class="search-input" list="tag-options" placeholder="tag"></label>
+      <datalist id="tag-options">{% for tg in all_tags %}<option value="{{ tg.name }}">{% endfor %}</datalist>
+      <label>{{ t('filter.due_from') }} <input type="date" name="due_from" value="{{ due_from }}" class="search-input"></label>
+      <label>{{ t('filter.due_to') }} <input type="date" name="due_to" value="{{ due_to }}" class="search-input"></label>
+      <label>{{ t('filter.has_attachment') }}
+        <select name="has_attachment" class="search-input">
+          <option value="" {{ 'selected' if not has_attachment }}>{{ t('filter.any') }}</option>
+          <option value="1" {{ 'selected' if has_attachment=='1' }}>{{ t('filter.yes') }}</option>
+          <option value="0" {{ 'selected' if has_attachment=='0' }}>{{ t('filter.no') }}</option>
+        </select>
+      </label>
+      <label>{{ t('filter.recurrence') }}
+        <select name="recurrence" class="search-input">
+          <option value="todas" {{ 'selected' if recurrence_filter=='todas' }}>{{ t('filter.all') }}</option>
+          {% for r in ['nenhuma','diaria','semanal','mensal'] %}<option value="{{ r }}" {{ 'selected' if recurrence_filter==r }}>{{ t('recurrence.'+r) }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="check-inline"><input type="checkbox" name="no_due" value="1" {{ 'checked' if no_due=='1' }}> {{ t('filter.no_due') }}</label>
+      <button class="btn btn-sm" type="submit">{{ t('search.button') }}</button>
+    </form>
+  </details>
+
+  <div class="import-export-row">
+    <form method="POST" action="{{ url_for('import_tasks') }}" enctype="multipart/form-data" class="import-form">
+      <label class="import-label">{{ t('import.label') }} <input type="file" name="file" accept=".csv,.json" required></label>
+      <button class="btn btn-sm btn-ghost" type="submit">{{ t('import.button') }}</button>
+    </form>
+    <span class="page-sub">{{ pagination.total }} {{ t('tasks.results') }}</span>
+  </div>
 </div>
 
 {% if tasks %}
-<div class="task-list">
+<form method="POST" action="{{ url_for('bulk_action') }}" id="bulkForm">
+  <div class="bulk-bar">
+    <label class="check-inline"><input type="checkbox" id="selectAll"> <span id="selectedCount">0</span> {{ t('bulk.selected') }}</label>
+    <select name="action" class="search-input bulk-select">
+      <option value="">{{ t('bulk.choose') }}</option>
+      <option value="complete">{{ t('bulk.complete') }}</option>
+      <option value="pending">{{ t('bulk.pending') }}</option>
+      <option value="in_progress">{{ t('bulk.in_progress') }}</option>
+      <option value="delete">{{ t('bulk.delete') }}</option>
+      <option value="priority">{{ t('bulk.priority') }}</option>
+      <option value="add_tag">{{ t('bulk.add_tag') }}</option>
+    </select>
+    <select name="priority" class="search-input bulk-select">
+      <option value="alta">{{ t('prio.high') }}</option>
+      <option value="media" selected>{{ t('prio.medium') }}</option>
+      <option value="baixa">{{ t('prio.low') }}</option>
+    </select>
+    <input type="text" name="tag" class="search-input bulk-select" placeholder="tag">
+    <button type="submit" class="btn btn-sm btn-primary">{{ t('bulk.apply') }}</button>
+  </div>
+
+  <div class="task-list">
     {% for task in tasks %}
+    {% set prog = task.subtask_progress %}
     <div class="task-card {{ 'task-done' if task.status == 'concluida' }} {{ 'task-overdue' if task.is_overdue }} {{ 'task-due-today' if task.is_due_today }}" style="--card-depth: {{ loop.index0 }};">
-        <div class="task-header">
-            <form method="POST" action="{{ url_for('toggle', task_id=task.id) }}" class="toggle-form">
-                <button type="submit" class="toggle-btn {{ 'checked' if task.status == 'concluida' }}" aria-label="{{ t('task.reopen') if task.status == 'concluida' else t('task.mark_done') }}" title="{{ t('task.reopen') if task.status == 'concluida' else t('task.mark_done') }}">
-                    {{ '✓' if task.status == 'concluida' else '○' }}
-                </button>
-            </form>
-            <h3 class="task-title {{ 'title-done' if task.status == 'concluida' }}">{{ task.title }}</h3>
-            <span class="priority-badge priority-{{ task.priority }}">{{ t({'alta': 'prio.high', 'media': 'prio.medium', 'baixa': 'prio.low'}[task.priority]) }}</span>
-        </div>
+      <div class="task-header">
+        <label class="task-select"><input type="checkbox" name="task_ids" value="{{ task.id }}" class="task-select-cb" aria-label="{{ t('task.select') }}"></label>
+        <form method="POST" action="{{ url_for('toggle', task_id=task.id) }}" class="toggle-form">
+          <button type="submit" class="toggle-btn {{ 'checked' if task.status == 'concluida' }}" aria-label="{{ t('task.reopen') if task.status == 'concluida' else t('task.mark_done') }}" title="{{ t('task.reopen') if task.status == 'concluida' else t('task.mark_done') }}">{{ '✓' if task.status == 'concluida' else '○' }}</button>
+        </form>
+        <h3 class="task-title {{ 'title-done' if task.status == 'concluida' }}"><a href="{{ url_for('task_detail', task_id=task.id) }}" class="task-title-link">{{ task.title }}</a></h3>
+        <span class="status-pill status-{{ task.status }}">{{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[task.status]) }}</span>
+        <span class="priority-badge priority-{{ task.priority }}">{{ t({'alta': 'prio.high', 'media': 'prio.medium', 'baixa': 'prio.low'}[task.priority]) }}</span>
+      </div>
 
-        {% if task.tags %}
-        <div class="task-tags">
-            {% for tag in task.tags %}
-            <a href="{{ url_for('tasks', tag=tag.name) }}" class="tag-chip">{{ tag.name }}</a>
-            {% endfor %}
-        </div>
-        {% endif %}
-        {% if task.attachments %}
-        <div class="task-attachments">
-            {% for att in task.attachments %}
-            <a href="{{ url_for('uploaded_file', filename=att.stored_name) }}" target="_blank" class="attachment-link">{{ att.filename }}</a>
-            {% endfor %}
-        </div>
-        {% endif %}
+      {% if task.description %}<p class="task-description">{{ task.description[:180] }}{% if task.description|length > 180 %}…{% endif %}</p>{% endif %}
 
-        {% if task.description %}
-        <p class="task-description">{{ task.description }}</p>
-        {% endif %}
+      {% if task.tags %}
+      <div class="task-tags">{% for tag in task.tags %}<a href="{{ url_for('tasks', tag=tag.name) }}" class="tag-chip">{{ tag.name }}</a>{% endfor %}</div>
+      {% endif %}
 
-        <div class="task-meta">
-            {% if task.due_date %}
-            <span class="due-date {{ 'overdue' if task.is_overdue }} {{ 'due-today' if task.is_due_today }}">
-                {{ task.due_date.strftime(date_format) }}
-                {% if task.is_overdue %}{{ t('task.overdue_tag') }}{% elif task.is_due_today %}{{ t('task.today_tag') }}{% endif %}
-            </span>
-            {% endif %}
-            <span class="created-at">{{ t('task.created') }} {{ task.created_at.strftime(date_format) }}</span>
-        </div>
+      <div class="task-meta">
+        {% if task.due_date %}<span class="due-date {{ 'overdue' if task.is_overdue }} {{ 'due-today' if task.is_due_today }}">{{ task.due_date.strftime(date_format) }} {% if task.is_overdue %}{{ t('task.overdue_tag') }}{% elif task.is_due_today %}{{ t('task.today_tag') }}{% endif %}</span>{% endif %}
+        {% if task.recurrence and task.recurrence != 'nenhuma' %}<span class="meta-pill">{{ t('recurrence.' + task.recurrence) }}</span>{% endif %}
+        {% if prog.total %}<span class="meta-pill">{{ t('task.progress') }} {{ prog.done }}/{{ prog.total }}</span>{% endif %}
+        {% if task.attachments.count() %}<span class="meta-pill">📎 {{ task.attachments.count() }}</span>{% endif %}
+        <span class="created-at">{{ t('task.created') }} {{ task.created_at.strftime(date_format) }}</span>
+      </div>
+      {% if prog.total %}
+      <div class="progress-wrap progress-wrap-sm"><div class="progress-bar"><span style="width: {{ prog.percent }}%"></span></div></div>
+      {% endif %}
 
-        <div class="task-actions">
-            <a href="{{ url_for('edit', task_id=task.id) }}" class="btn btn-sm btn-ghost btn-icon-action" aria-label="{{ t('task.edit') }}" title="{{ t('task.edit') }}">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
-            </a>
-            <form method="POST" action="{{ url_for('delete', task_id=task.id) }}" class="task-delete-form" onsubmit="return this.dataset.confirmed === 'true' || confirm({{ t('task.confirm_delete')|tojson|forceescape }})">
-                <button type="submit" class="btn btn-sm btn-danger btn-icon-action" data-delete-trigger aria-label="{{ t('task.delete') }}" title="{{ t('task.delete') }}">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>
-                </button>
-                <div class="delete-confirm-actions" data-delete-actions hidden>
-                    <span class="delete-confirm-prompt" aria-live="polite">{{ t('task.confirm_delete') }}</span>
-                    <button type="submit" class="btn btn-sm btn-danger" data-delete-confirm>{{ t('task.confirm') }}</button>
-                    <button type="button" class="btn btn-sm btn-ghost" data-delete-cancel>{{ t('form.cancel') }}</button>
-                </div>
-            </form>
-        </div>
+      <div class="task-actions">
+        <a href="{{ url_for('task_detail', task_id=task.id) }}" class="btn btn-sm btn-ghost">{{ t('task.open') }}</a>
+        <a href="{{ url_for('edit', task_id=task.id) }}" class="btn btn-sm btn-ghost btn-icon-action" aria-label="{{ t('task.edit') }}" title="{{ t('task.edit') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></a>
+        <form method="POST" action="{{ url_for('delete', task_id=task.id) }}" class="task-delete-form" onsubmit="return this.dataset.confirmed === 'true' || confirm({{ t('task.confirm_delete')|tojson|forceescape }})">
+          <button type="submit" class="btn btn-sm btn-danger btn-icon-action" data-delete-trigger aria-label="{{ t('task.delete') }}" title="{{ t('task.delete') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg></button>
+          <div class="delete-confirm-actions" data-delete-actions hidden>
+            <span class="delete-confirm-prompt" aria-live="polite">{{ t('task.confirm_delete') }}</span>
+            <button type="submit" class="btn btn-sm btn-danger" data-delete-confirm>{{ t('task.confirm') }}</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-delete-cancel>{{ t('form.cancel') }}</button>
+          </div>
+        </form>
+      </div>
     </div>
     {% endfor %}
-</div>
+  </div>
+</form>
 
 {% if pagination.pages > 1 %}
 <nav class="pagination" aria-label="pagination">
-    {% if pagination.has_prev %}
-    <a class="page-link" href="{{ url_for('tasks', page=pagination.prev_num, status=status_filter, priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}">‹</a>
-    {% else %}
-    <span class="page-link disabled">‹</span>
-    {% endif %}
-
-    {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=1, right_current=2) %}
-        {% if p %}
-            {% if p == pagination.page %}
-            <span class="page-link active">{{ p }}</span>
-            {% else %}
-            <a class="page-link" href="{{ url_for('tasks', page=p, status=status_filter, priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}">{{ p }}</a>
-            {% endif %}
-        {% else %}
-        <span class="page-link ellipsis">…</span>
-        {% endif %}
-    {% endfor %}
-    {% if pagination.has_next %}
-    <a class="page-link" href="{{ url_for('tasks', page=pagination.next_num, status=status_filter, priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}">›</a>
-    {% else %}
-    <span class="page-link disabled">›</span>
-    {% endif %}
+  {% if pagination.has_prev %}<a class="page-link" href="{{ url_for('tasks', page=pagination.prev_num, status=status_filter, priority=priority_filter, search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}">‹</a>{% else %}<span class="page-link disabled">‹</span>{% endif %}
+  {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=1, right_current=2) %}
+    {% if p %}{% if p == pagination.page %}<span class="page-link active">{{ p }}</span>{% else %}<a class="page-link" href="{{ url_for('tasks', page=p, status=status_filter, priority=priority_filter, search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}">{{ p }}</a>{% endif %}{% else %}<span class="page-link ellipsis">…</span>{% endif %}
+  {% endfor %}
+  {% if pagination.has_next %}<a class="page-link" href="{{ url_for('tasks', page=pagination.next_num, status=status_filter, priority=priority_filter, search=search, sort=sort, tag=tag_filter, due_from=due_from, due_to=due_to, has_attachment=has_attachment, no_due=no_due, recurrence=recurrence_filter) }}">›</a>{% else %}<span class="page-link disabled">›</span>{% endif %}
 </nav>
 {% endif %}
 {% else %}
 <div class="empty-state">
-    <h3>{{ t('empty.title') }}</h3>
-    <p>{{ t('empty.sub') }}</p>
+  <h3>{{ t('empty.title') }}</h3>
+  <p>{{ t('tasks.empty_filtered') if (search or status_filter!='todas' or priority_filter!='todas' or tag_filter or due_from or due_to or has_attachment or no_due or recurrence_filter!='todas') else t('empty.sub') }}</p>
+  <div class="empty-actions">
     <a href="{{ url_for('create') }}" class="btn btn-primary">{{ t('nav.new_task') }}</a>
+    {% if search or status_filter!='todas' or priority_filter!='todas' or tag_filter or due_from or due_to or has_attachment or no_due or recurrence_filter!='todas' %}
+    <a href="{{ url_for('tasks', reset=1) }}" class="btn btn-ghost">{{ t('tasks.clear_filters') }}</a>
+    {% endif %}
+  </div>
 </div>
 {% endif %}
+
 <script>
-    document.querySelectorAll('.task-delete-form').forEach(function (form) {
-        var trigger = form.querySelector('[data-delete-trigger]');
-        var actions = form.querySelector('[data-delete-actions]');
-        var confirmButton = form.querySelector('[data-delete-confirm]');
-        var cancelButton = form.querySelector('[data-delete-cancel]');
-
-        trigger.addEventListener('click', function (event) {
-            event.preventDefault();
-            trigger.hidden = true;
-            actions.hidden = false;
-            confirmButton.focus();
-        });
-
-        confirmButton.addEventListener('click', function () {
-            form.dataset.confirmed = 'true';
-        });
-
-        cancelButton.addEventListener('click', function () {
-            actions.hidden = true;
-            trigger.hidden = false;
-            form.dataset.confirmed = 'false';
-            trigger.focus();
-        });
-    });
+  document.querySelectorAll('.task-delete-form').forEach(function (form) {
+    var trigger = form.querySelector('[data-delete-trigger]');
+    var actions = form.querySelector('[data-delete-actions]');
+    var confirmButton = form.querySelector('[data-delete-confirm]');
+    var cancelButton = form.querySelector('[data-delete-cancel]');
+    if (!trigger) return;
+    trigger.addEventListener('click', function (event) { event.preventDefault(); trigger.hidden = true; actions.hidden = false; confirmButton.focus(); });
+    confirmButton.addEventListener('click', function () { form.dataset.confirmed = 'true'; });
+    cancelButton.addEventListener('click', function () { actions.hidden = true; trigger.hidden = false; form.dataset.confirmed = 'false'; trigger.focus(); });
+  });
+  var selectAll = document.getElementById('selectAll');
+  var boxes = Array.from(document.querySelectorAll('.task-select-cb'));
+  var countEl = document.getElementById('selectedCount');
+  function updateCount(){ if(countEl) countEl.textContent = boxes.filter(b=>b.checked).length; }
+  if (selectAll) selectAll.addEventListener('change', function(){ boxes.forEach(b=>b.checked = selectAll.checked); updateCount(); });
+  boxes.forEach(b=>b.addEventListener('change', updateCount));
+  var bulkForm = document.getElementById('bulkForm');
+  if (bulkForm) bulkForm.addEventListener('submit', function(e){
+    var action = bulkForm.querySelector('[name="action"]').value;
+    var checked = boxes.filter(b=>b.checked).length;
+    if (!action || checked === 0) { e.preventDefault(); return; }
+    if (action === 'delete' && !confirm({{ t('task.confirm_delete')|tojson|forceescape }})) e.preventDefault();
+  });
 </script>
 {% endblock %}

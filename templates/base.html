@@ -5,78 +5,64 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Task Manager{% endblock %}</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='task-manager-logo.png') }}?v=31">
-    <link rel="apple-touch-icon" href="{{ url_for('static', filename='task-manager-logo.png') }}?v=31">
     <script>
         (function () {
             var saved = localStorage.getItem('theme');
-            if (!saved) {
-                saved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-            }
+            if (!saved) saved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
             document.documentElement.setAttribute('data-theme', saved);
-
-            if (localStorage.getItem('sidebar') === 'hidden') {
-                document.documentElement.setAttribute('data-sidebar', 'hidden');
-            }
+            if (localStorage.getItem('sidebar') === 'hidden') document.documentElement.setAttribute('data-sidebar', 'hidden');
         })();
     </script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=31">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=47">
 </head>
 <body>
     <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
     {% set is_home = request.endpoint == 'index' %}
     {% set is_login = request.endpoint == 'login' %}
     {% macro brand_mark() %}
-    <span class="brand-mark">
-        <img src="{{ url_for('static', filename='task-manager-logo.png') }}?v=31" alt="" aria-hidden="true">
-    </span>
+    <span class="brand-mark"><img src="{{ url_for('static', filename='task-manager-logo.png') }}?v=31" alt="" aria-hidden="true"></span>
     {% endmacro %}
-
     <div class="app {{ 'app-landing' if is_home }} {{ 'app-login' if is_login }}">
         {% if not is_home %}
         <aside class="sidebar">
-            <a href="{{ url_for('index') }}" class="brand">
-                {{ brand_mark() }}
-                <span class="brand-text">Task Manager</span>
-            </a>
-
-            {% set current_status = request.args.get('status', 'todas') %}
-            {% set current_priority = request.args.get('priority', 'todas') %}
-            {% set current_search = request.args.get('search', '') %}
-            {% set current_sort = request.args.get('sort', 'created_desc') %}
+            <a href="{{ url_for('index') }}" class="brand">{{ brand_mark() }}<span class="brand-text">Task Manager</span></a>
+            {% set qs = {'status': request.args.get('status','todas'), 'priority': request.args.get('priority','todas'), 'search': request.args.get('search',''), 'sort': request.args.get('sort','created_desc'), 'tag': request.args.get('tag','')} %}
             <nav class="side-nav" aria-label="Navegação principal">
                 <span class="side-nav-title">{{ t('menu') }}</span>
-                <a href="{{ url_for('index') }}" class="nav-link {{ 'active' if request.endpoint == 'index' }}">
-                    <span class="nav-icon">⌂</span> {{ t('nav.home') }}
-                </a>
-                <a href="{{ url_for('tasks', status='todas', priority=current_priority, search=current_search, sort=current_sort) }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and current_status == 'todas' }}">
-                    <span class="nav-icon">◧</span> {{ t('nav.all') }}
-                </a>
-                <a href="{{ url_for('tasks', status='hoje', priority=current_priority, search=current_search, sort=current_sort) }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and current_status == 'hoje' }}">
-                    <span class="nav-icon">☀</span> {{ t('nav.today') }}
-                </a>
-                <a href="{{ url_for('reminders') }}" class="nav-link {{ 'active' if request.endpoint == 'reminders' }}">
-                    <span class="nav-icon">✉</span> {{ t('nav.reminders') }}
-                </a>
+                <a href="{{ url_for('index') }}" class="nav-link {{ 'active' if request.endpoint == 'index' }}"><span class="nav-icon">⌂</span> {{ t('nav.home') }}</a>
+                <a href="{{ url_for('tasks', **qs) }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status','todas') == 'todas' }}"><span class="nav-icon">◧</span> {{ t('nav.all') }}</a>
+                <a href="{{ url_for('tasks', status='pendentes') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'pendentes' }}"><span class="nav-icon">○</span> {{ t('nav.pending') }}</a>
+                <a href="{{ url_for('tasks', status='em_andamento') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'em_andamento' }}"><span class="nav-icon">◔</span> {{ t('status.in_progress') }}</a>
+                <a href="{{ url_for('tasks', status='concluidas') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'concluidas' }}"><span class="nav-icon">✓</span> {{ t('nav.done') }}</a>
+                <a href="{{ url_for('calendar_view') }}" class="nav-link {{ 'active' if request.endpoint == 'calendar_view' }}"><span class="nav-icon">▦</span> {{ t('nav.calendar') }}</a>
+                <a href="{{ url_for('ai_chat') }}" class="nav-link {{ 'active' if request.endpoint == 'ai_chat' }}"><span class="nav-icon">✦</span> {{ t('nav.ai') }}</a>
+                <a href="{{ url_for('reminders') }}" class="nav-link {{ 'active' if request.endpoint == 'reminders' }}"><span class="nav-icon">✉</span> {{ t('nav.reminders') }}</a>
+                <a href="{{ url_for('notifications') }}" class="nav-link {{ 'active' if request.endpoint == 'notifications' }}"><span class="nav-icon">🔔</span> {{ t('nav.notifications') }} {% if unread_notifications %}<span class="nav-badge">{{ unread_notifications }}</span>{% endif %}</a>
             </nav>
-            <form method="POST" action="{{ url_for('notify_overdue') }}" class="side-notify">
-                <button type="submit" class="nav-link"><span class="nav-icon">✉</span> {{ t('notify.overdue') }}</button>
-            </form>
+            <div class="sidebar-footer-wrap">
+                <form method="POST" action="{{ url_for('notify_overdue') }}" class="side-notify">
+                    <button type="submit" class="nav-link"><span class="nav-icon">!</span> {{ t('notify.overdue') }}</button>
+                </form>
+                {% if auth_required %}
+                    {% if current_user %}
+                    <div class="side-user"><span class="nav-icon">👤</span> {{ current_user.username }}</div>
+                    <a href="{{ url_for('logout') }}" class="nav-link"><span class="nav-icon">↪</span> {{ t('nav.logout') }}</a>
+                    {% else %}
+                    <a href="{{ url_for('login') }}" class="nav-link"><span class="nav-icon">→</span> {{ t('nav.login') }}</a>
+                    {% endif %}
+                {% endif %}
+            </div>
         </aside>
         {% endif %}
 
         <div class="main">
             <header class="topbar{{ ' topbar-landing' if is_home }}">
                 {% if is_home %}
-                <a href="{{ url_for('index') }}" class="brand brand-topbar">
-                    {{ brand_mark() }}
-                    <span class="brand-text">Task Manager</span>
-                </a>
+                <a href="{{ url_for('index') }}" class="brand brand-topbar">{{ brand_mark() }}<span class="brand-text">Task Manager</span></a>
                 {% else %}
                 <div class="topbar-left">
                     <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="{{ t('sidebar.toggle') }}" title="{{ t('sidebar.toggle') }}">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M3 6h18M3 12h18M3 18h18"/>
-                        </svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
                     </button>
                     <nav class="breadcrumb" aria-label="Caminho de navegação">
                         <a href="{{ url_for('index') }}" class="crumb">{{ t('nav.home') }}</a>
@@ -84,7 +70,6 @@
                     </nav>
                 </div>
                 {% endif %}
-
                 <div class="topbar-actions">
                     <div class="lang-switch" role="group" aria-label="{{ t('lang.label') }}">
                         {% for code, name in languages %}
@@ -92,17 +77,10 @@
                         {% endfor %}
                     </div>
                     <button type="button" class="theme-toggle" id="themeToggle" aria-label="{{ t('theme.toggle') }}" title="{{ t('theme.toggle') }}">
-                        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
-                        </svg>
-                        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
-                            <circle cx="12" cy="12" r="4"/>
-                            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
-                        </svg>
+                        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+                        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
                     </button>
-                    {% if not is_home %}
-                    <a href="{{ url_for('create') }}" class="btn btn-primary">{{ t('nav.new_task') }}</a>
-                    {% endif %}
+                    {% if not is_home %}<a href="{{ url_for('create') }}" class="btn btn-primary">{{ t('nav.new_task') }}</a>{% endif %}
                 </div>
             </header>
 
@@ -119,44 +97,27 @@
                 </div>
                 {% endif %}
                 {% endwith %}
-
                 {% block content %}{% endblock %}
             </main>
         </div>
     </div>
-
     <script>
         document.getElementById('themeToggle').addEventListener('click', function () {
-            var current = document.documentElement.getAttribute('data-theme');
-            var next = current === 'dark' ? 'light' : 'dark';
+            var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
             document.documentElement.setAttribute('data-theme', next);
             localStorage.setItem('theme', next);
         });
-
         var sidebarToggle = document.getElementById('sidebarToggle');
-        if (sidebarToggle) {
-            sidebarToggle.addEventListener('click', function () {
-                var root = document.documentElement;
-                var hidden = root.getAttribute('data-sidebar') === 'hidden';
-                root.setAttribute('data-sidebar', hidden ? 'visible' : 'hidden');
-                localStorage.setItem('sidebar', hidden ? 'visible' : 'hidden');
-            });
-        }
-
-        document.querySelectorAll('.flash-close').forEach(btn => {
-            btn.addEventListener('click', function () {
-                var el = btn.closest('.flash');
-                el.style.opacity = '0';
-                setTimeout(() => el.style.display = 'none', 300);
-            });
+        if (sidebarToggle) sidebarToggle.addEventListener('click', function () {
+            var root = document.documentElement;
+            var hidden = root.getAttribute('data-sidebar') === 'hidden';
+            root.setAttribute('data-sidebar', hidden ? 'visible' : 'hidden');
+            localStorage.setItem('sidebar', hidden ? 'visible' : 'hidden');
         });
-
-        setTimeout(() => {
-            document.querySelectorAll('.flash').forEach(el => {
-                el.style.opacity = '0';
-                setTimeout(() => el.style.display = 'none', 300);
-            });
-        }, 4000);
+        document.querySelectorAll('.flash-close').forEach(btn => btn.addEventListener('click', function () {
+            var el = btn.closest('.flash'); el.style.opacity = '0'; setTimeout(() => el.style.display = 'none', 300);
+        }));
+        setTimeout(() => { document.querySelectorAll('.flash').forEach(el => { el.style.opacity = '0'; setTimeout(() => el.style.display = 'none', 300); }); }, 4000);
     </script>
 </body>
 </html>

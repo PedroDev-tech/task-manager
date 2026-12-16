@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ t('calendar.title') }}{% endblock %}
+{% block breadcrumb %}<span class="crumb-sep">/</span><span class="crumb current">{{ t('calendar.crumb') }}</span>{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ t('calendar.heading') }}</h1>
+    <p class="page-sub">{{ t('calendar.sub') }}</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('calendar_view', month=prev_month.strftime('%Y-%m')) }}">‹ {{ t('calendar.prev') }}</a>
+    <span class="month-label">{{ first.strftime('%B %Y') }}</span>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('calendar_view', month=next_month.strftime('%Y-%m')) }}">{{ t('calendar.next') }} ›</a>
+  </div>
+</section>
+
+<div class="calendar-grid">
+  {% for name in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}
+  <div class="cal-weekday">{{ name }}</div>
+  {% endfor %}
+  {% for week in weeks %}
+    {% for day in week %}
+      {% set is_today = (day == today.day and first.month == today.month and first.year == today.year) %}
+      <div class="cal-cell {{ 'empty' if day == 0 }} {{ 'today' if is_today }}">
+        {% if day != 0 %}
+        <div class="cal-day-num">{{ day }}</div>
+        <div class="cal-tasks">
+          {% for task in by_day.get(day, []) %}
+          <details class="cal-task cal-task-{{ task.priority }} {{ 'done' if task.status == 'concluida' }}">
+            <summary>{{ task.title[:22] }}</summary>
+            <div class="cal-task-pop">
+              <div><strong>{{ task.title }}</strong></div>
+              <div class="page-sub">{{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[task.status]) }}</div>
+              <div class="cal-pop-actions">
+                <a class="btn btn-sm btn-ghost" href="{{ url_for('task_detail', task_id=task.id) }}">{{ t('task.open') }}</a>
+              </div>
+              <form method="POST" action="{{ url_for('calendar_reschedule', task_id=task.id) }}" class="cal-reschedule">
+                <input type="date" name="due_date" value="{{ task.due_date.strftime('%Y-%m-%d') if task.due_date else '' }}" class="search-input">
+                <button class="btn btn-sm" type="submit">{{ t('calendar.reschedule') }}</button>
+              </form>
+            </div>
+          </details>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+  {% endfor %}
+</div>
+{% endblock %}

@@ -108,7 +108,9 @@ class TaskManagerTestCase(unittest.TestCase):
     def test_api_list_empty(self):
         response = self.client.get("/api/tasks")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json(), {"tasks": []})
+        data = response.get_json()
+        self.assertEqual(data["tasks"], [])
+        self.assertEqual(data["total"], 0)
 
     def test_api_crud(self):
         created = self.client.post("/api/tasks", json={"title": "Via API", "priority": "alta"})

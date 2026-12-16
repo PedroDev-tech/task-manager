@@ -1,10 +1,15 @@
 from datetime import datetime, date, timedelta
-from flask import Flask, render_template, request, redirect, url_for, flash, session
+from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, Response
 from flask_sqlalchemy import SQLAlchemy
 from i18n import LANGUAGES, DEFAULT_LANGUAGE, DATE_FORMATS, translate
 import os
 import uuid
+import csv
+import io
+import json
+from functools import wraps
 from werkzeug.utils import secure_filename
+from werkzeug.security import generate_password_hash, check_password_hash
 from flask import send_from_directory
 
 app = Flask(__name__)
@@ -28,8 +33,13 @@ db = SQLAlchemy(app)
 VALID_LANGUAGES = {code for code, _ in LANGUAGES}
 VALID_TAGS_SEPARATOR = ","
 VALID_PRIORITIES = ("alta", "media", "baixa")
-VALID_STATUSES = ("pendente", "concluida")
+VALID_STATUSES = ("pendente", "em_andamento", "concluida")
+VALID_RECURRENCES = ("nenhuma", "diaria", "semanal", "mensal")
 PER_PAGE = 8
+AUTH_REQUIRED = os.environ.get("AUTH_REQUIRED", "0").lower() not in ("0", "false", "no")
+ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
+API_TOKEN = os.environ.get("API_TOKEN", "")
 
 
 def get_lang():
@@ -39,6 +49,90 @@ def get_lang():
 def t(key, **kwargs):
     text = translate(get_lang(), key)
     return text.format(**kwargs) if kwargs else text
+
+
+def current_user():
+    uid = session.get("user_id")
+    if not uid:
+        return None
+    return db.session.get(User, uid)
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not AUTH_REQUIRED:
+            return view(*args, **kwargs)
+        if not current_user():
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Authentication required"}), 401
+            return redirect(url_for("login", next=request.path))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def api_auth_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if API_TOKEN:
+            token = request.headers.get("X-API-Token") or request.args.get("token")
+            if token != API_TOKEN:
+                return jsonify({"error": "Invalid or missing API token"}), 401
+        elif AUTH_REQUIRED and not current_user():
+            return jsonify({"error": "Authentication required"}), 401
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def log_activity(task_id, action, detail=""):
+    db.session.add(Activity(task_id=task_id, action=action, detail=detail))
+
+
+def notify(message, kind="info"):
+    db.session.add(Notification(message=message, kind=kind))
+
+
+def next_due_date(due, recurrence):
+    if not due or recurrence not in ("diaria", "semanal", "mensal"):
+        return None
+    if recurrence == "diaria":
+        return due + timedelta(days=1)
+    if recurrence == "semanal":
+        return due + timedelta(days=7)
+    # mensal
+    month = due.month + 1
+    year = due.year + (month - 1) // 12
+    month = ((month - 1) % 12) + 1
+    day = min(due.day, 28)
+    # try keep same day when possible
+    for d in range(due.day, 27, -1):
+        try:
+            return due.replace(year=year, month=month, day=d)
+        except ValueError:
+            continue
+    return due.replace(year=year, month=month, day=day)
+
+
+def parse_bool(value):
+    return str(value).lower() in ("1", "true", "yes", "on")
+
+
+def parse_int(value, default=None):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_subtasks(raw):
+    items = []
+    if not raw:
+        return items
+    for line in raw.replace("\r", "").split("\n"):
+        title = line.strip()
+        if title:
+            items.append(title[:200])
+    return items
 
 
 @app.before_request
@@ -53,14 +147,26 @@ def inject_i18n():
     def lang_url(target):
         args = request.args.to_dict()
         args["lang"] = target
-        return url_for(request.endpoint, **(request.view_args or {}), **args)
+        endpoint = request.endpoint or "index"
+        return url_for(endpoint, **(request.view_args or {}), **args)
 
+    unread = 0
+    try:
+        unread = Notification.query.filter_by(read=False).count()
+    except Exception:
+        unread = 0
     return {
         "t": t,
         "lang": get_lang(),
         "languages": LANGUAGES,
         "lang_url": lang_url,
         "date_format": DATE_FORMATS.get(get_lang(), DATE_FORMATS[DEFAULT_LANGUAGE]),
+        "current_user": current_user(),
+        "auth_required": AUTH_REQUIRED,
+        "unread_notifications": unread,
+        "valid_statuses": VALID_STATUSES,
+        "valid_priorities": VALID_PRIORITIES,
+        "valid_recurrences": VALID_RECURRENCES,
     }
 
 
@@ -179,6 +285,7 @@ def task_stats():
     row = db.session.query(
         db.func.count(Task.id),
         db.func.sum(db.case((Task.status == "pendente", 1), else_=0)),
+        db.func.sum(db.case((Task.status == "em_andamento", 1), else_=0)),
         db.func.sum(db.case((Task.status == "concluida", 1), else_=0)),
         db.func.sum(
             db.case(
@@ -187,8 +294,22 @@ def task_stats():
             )
         ),
     ).one()
-    total, pending, done, overdue = (value or 0 for value in row)
-    return {"total": total, "pending": pending, "done": done, "overdue": overdue}
+    total, pending, in_progress, done, overdue = (value or 0 for value in row)
+    return {"total": total, "pending": pending, "in_progress": in_progress, "done": done, "overdue": overdue}
+
+
+def ensure_schema():
+    """Lightweight migration for existing SQLite DB."""
+    db.create_all()
+    # add missing columns to tasks for existing DBs
+    cols = {row[1] for row in db.session.execute(db.text("PRAGMA table_info(tasks)")).fetchall()}
+    if "recurrence" not in cols:
+        db.session.execute(db.text("ALTER TABLE tasks ADD COLUMN recurrence VARCHAR(10) NOT NULL DEFAULT 'nenhuma'"))
+        db.session.commit()
+    # ensure admin user exists when auth enabled
+    if AUTH_REQUIRED and not User.query.filter_by(username=ADMIN_USER).first():
+        db.session.add(User(username=ADMIN_USER, password_hash=generate_password_hash(ADMIN_PASSWORD)))
+        db.session.commit()
 
 
 task_tags = db.Table(
@@ -204,6 +325,17 @@ class Tag(db.Model):
     name = db.Column(db.String(60), unique=True, nullable=False)
 
 
+class User(db.Model):
+    __tablename__ = "users"
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.now)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
 class Attachment(db.Model):
     __tablename__ = "attachments"
     id = db.Column(db.Integer, primary_key=True)
@@ -213,19 +345,59 @@ class Attachment(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.now)
 
 
+class Subtask(db.Model):
+    __tablename__ = "subtasks"
+    id = db.Column(db.Integer, primary_key=True)
+    task_id = db.Column(db.Integer, db.ForeignKey("tasks.id"), nullable=False)
+    title = db.Column(db.String(200), nullable=False)
+    done = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.now)
+
+
+class Comment(db.Model):
+    __tablename__ = "comments"
+    id = db.Column(db.Integer, primary_key=True)
+    task_id = db.Column(db.Integer, db.ForeignKey("tasks.id"), nullable=False)
+    author = db.Column(db.String(80), default="user")
+    body = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.now)
+
+
+class Activity(db.Model):
+    __tablename__ = "activities"
+    id = db.Column(db.Integer, primary_key=True)
+    task_id = db.Column(db.Integer, db.ForeignKey("tasks.id"), nullable=True)
+    action = db.Column(db.String(50), nullable=False)
+    detail = db.Column(db.Text, default="")
+    created_at = db.Column(db.DateTime, default=datetime.now)
+
+
+class Notification(db.Model):
+    __tablename__ = "notifications"
+    id = db.Column(db.Integer, primary_key=True)
+    message = db.Column(db.String(255), nullable=False)
+    kind = db.Column(db.String(30), default="info")
+    read = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=datetime.now)
+
+
 class Task(db.Model):
     __tablename__ = "tasks"
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text, default="")
     priority = db.Column(db.String(10), nullable=False, default="media")
-    status = db.Column(db.String(10), nullable=False, default="pendente")
+    status = db.Column(db.String(15), nullable=False, default="pendente")
+    recurrence = db.Column(db.String(10), nullable=False, default="nenhuma")
     due_date = db.Column(db.Date, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.now)
     updated_at = db.Column(db.DateTime, default=datetime.now, onupdate=datetime.now)
 
     tags = db.relationship("Tag", secondary=task_tags, backref=db.backref("tasks", lazy="dynamic"))
     attachments = db.relationship("Attachment", backref="task", lazy="dynamic", cascade="all, delete-orphan")
+    subtasks = db.relationship("Subtask", backref="task", lazy="dynamic", cascade="all, delete-orphan", order_by="Subtask.id")
+    comments = db.relationship("Comment", backref="task", lazy="dynamic", cascade="all, delete-orphan", order_by="Comment.created_at.desc()")
+    activities = db.relationship("Activity", backref="task", lazy="dynamic", cascade="all, delete-orphan", order_by="Activity.created_at.desc()")
 
     @property
     def is_overdue(self):
@@ -235,13 +407,36 @@ class Task(db.Model):
     def is_due_today(self):
         return self.due_date == date.today() and self.status != "concluida"
 
+    @property
+    def subtask_progress(self):
+        total = self.subtasks.count()
+        if total == 0:
+            return {"total": 0, "done": 0, "percent": 0}
+        done = self.subtasks.filter_by(done=True).count()
+        return {"total": total, "done": done, "percent": int((done / total) * 100)}
+
+    @property
+    def urgency_score(self):
+        score = {"alta": 300, "media": 200, "baixa": 100}.get(self.priority, 100)
+        if self.due_date:
+            delta = (self.due_date - date.today()).days
+            if delta < 0:
+                score += 1000 + min(abs(delta), 365)
+            elif delta == 0:
+                score += 500
+            else:
+                score += max(0, 100 - min(delta, 100))
+        return score
+
     def to_dict(self):
+        progress = self.subtask_progress
         return {
             "id": self.id,
             "title": self.title,
             "description": self.description,
             "priority": self.priority,
             "status": self.status,
+            "recurrence": self.recurrence,
             "due_date": self.due_date.isoformat() if self.due_date else None,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
@@ -249,6 +444,9 @@ class Task(db.Model):
             "is_due_today": self.is_due_today,
             "tags": [tag.name for tag in self.tags],
             "attachments": [{"id": a.id, "filename": a.filename, "url": f"/uploads/{a.stored_name}"} for a in self.attachments],
+            "subtasks": [{"id": s.id, "title": s.title, "done": s.done} for s in self.subtasks],
+            "subtask_progress": progress,
+            "comments": [{"id": c.id, "author": c.author, "body": c.body, "created_at": c.created_at.isoformat()} for c in self.comments.limit(20)],
         }
 
 
@@ -257,159 +455,548 @@ def index():
     return render_template("home.html")
 
 
-@app.route("/tasks")
-def tasks():
-    status_filter = request.args.get("status", "todas")
-    priority_filter = request.args.get("priority", "todas")
-    tag_filter = request.args.get("tag", "").strip()
-    search = request.args.get("search", "").strip()
-    sort = request.args.get("sort", "created_desc")
+def build_task_query(args):
+    status_filter = args.get("status", "todas")
+    priority_filter = args.get("priority", "todas")
+    tag_filter = args.get("tag", "").strip()
+    search = args.get("search", "").strip()
+    sort = args.get("sort", "created_desc")
+    due_from = args.get("due_from", "").strip()
+    due_to = args.get("due_to", "").strip()
+    has_attachment = args.get("has_attachment", "").strip()
+    no_due = args.get("no_due", "").strip()
+    recurrence_filter = args.get("recurrence", "todas").strip()
+    view = args.get("view", "list")
 
     query = Task.query
+    today = date.today()
 
     if status_filter == "pendentes":
         query = query.filter(Task.status == "pendente")
+    elif status_filter == "em_andamento":
+        query = query.filter(Task.status == "em_andamento")
     elif status_filter == "concluidas":
         query = query.filter(Task.status == "concluida")
     elif status_filter == "atrasadas":
-        query = query.filter(Task.due_date < date.today(), Task.status != "concluida")
+        query = query.filter(Task.due_date < today, Task.status != "concluida")
     elif status_filter == "hoje":
-        query = query.filter(Task.due_date == date.today(), Task.status != "concluida")
+        query = query.filter(Task.due_date == today, Task.status != "concluida")
 
     if priority_filter in VALID_PRIORITIES:
         query = query.filter(Task.priority == priority_filter)
+    if recurrence_filter in VALID_RECURRENCES:
+        query = query.filter(Task.recurrence == recurrence_filter)
     if tag_filter:
         query = query.filter(Task.tags.any(Tag.name == tag_filter))
+    if no_due == "1":
+        query = query.filter(Task.due_date.is_(None))
+    if has_attachment == "1":
+        query = query.filter(Task.attachments.any())
+    elif has_attachment == "0":
+        query = query.filter(~Task.attachments.any())
+
+    df, ok_df = parse_due_date(due_from)
+    dt, ok_dt = parse_due_date(due_to)
+    if ok_df and df:
+        query = query.filter(Task.due_date.isnot(None), Task.due_date >= df)
+    if ok_dt and dt:
+        query = query.filter(Task.due_date.isnot(None), Task.due_date <= dt)
 
     if search:
-        query = query.filter(
-            db.or_(
-                Task.title.ilike(f"%{search}%"),
-                Task.description.ilike(f"%{search}%"),
-            )
-        )
+        like = f"%{search}%"
+        query = query.filter(db.or_(Task.title.ilike(like), Task.description.ilike(like)))
 
     sort_map = {
-        "created_desc": Task.created_at.desc(),
-        "created_asc": Task.created_at.asc(),
-        "due_asc": Task.due_date.asc().nullslast(),
-        "due_desc": Task.due_date.desc().nullslast(),
-        "priority_desc": db.case(
-            (Task.priority == "alta", 1),
-            (Task.priority == "media", 2),
-            (Task.priority == "baixa", 3),
-        ),
+        "created_desc": (Task.created_at.desc(),),
+        "created_asc": (Task.created_at.asc(),),
+        "due_asc": (Task.due_date.asc().nullslast(), Task.created_at.desc()),
+        "due_desc": (Task.due_date.desc().nullslast(), Task.created_at.desc()),
+        "priority_desc": (db.case((Task.priority == "alta", 1), (Task.priority == "media", 2), (Task.priority == "baixa", 3)), Task.created_at.desc()),
+        "urgency": None,
     }
-    query = query.order_by(sort_map.get(sort, Task.created_at.desc()), Task.id.desc())
+    if sort == "urgency":
+        # urgency = overdue/due-soon + priority; emulate in SQL coarsely then stable by due
+        urgency = db.case((Task.due_date.is_(None), 0), (Task.due_date < today, 1000), (Task.due_date == today, 500), else_=100)
+        prio = db.case((Task.priority == "alta", 300), (Task.priority == "media", 200), else_=100)
+        query = query.order_by((urgency + prio).desc(), Task.due_date.asc().nullslast(), Task.created_at.desc())
+    else:
+        query = query.order_by(*sort_map.get(sort, (Task.created_at.desc(),)), Task.id.desc())
 
+    filters = {
+        "status_filter": status_filter,
+        "priority_filter": priority_filter,
+        "tag_filter": tag_filter,
+        "search": search,
+        "sort": sort,
+        "due_from": due_from,
+        "due_to": due_to,
+        "has_attachment": has_attachment,
+        "no_due": no_due,
+        "recurrence_filter": recurrence_filter,
+        "view": view,
+    }
+    return query, filters
+
+
+@app.route("/tasks")
+@login_required
+def tasks():
+    # persist/restore filters for convenience
+    filter_keys = ["status","priority","tag","search","sort","due_from","due_to","has_attachment","no_due","recurrence","view"]
+    args = request.args.to_dict()
+    if request.args.get("reset"):
+        session.pop("task_filters", None)
+        return redirect(url_for("tasks"))
+    if any(k in args for k in filter_keys):
+        session["task_filters"] = {k: args.get(k, "") for k in filter_keys if args.get(k) is not None}
+    elif session.get("task_filters"):
+        saved = {k:v for k,v in session.get("task_filters",{}).items() if v}
+        if saved:
+            return redirect(url_for("tasks", **saved))
+    query, filters = build_task_query(request.args)
     page = request.args.get("page", 1, type=int)
     pagination = query.paginate(page=page, per_page=PER_PAGE, error_out=False)
-
+    all_tags = Tag.query.order_by(Tag.name.asc()).all()
+    # simple dashboard chart data
+    status_counts = {
+        "pendente": Task.query.filter_by(status="pendente").count(),
+        "em_andamento": Task.query.filter_by(status="em_andamento").count(),
+        "concluida": Task.query.filter_by(status="concluida").count(),
+    }
+    priority_counts = {p: Task.query.filter_by(priority=p).count() for p in VALID_PRIORITIES}
+    completion_pct = 0
+    stats = task_stats()
+    if stats["total"]:
+        completion_pct = int((stats["done"] / stats["total"]) * 100)
     return render_template(
         "tasks.html",
         tasks=pagination.items,
         pagination=pagination,
-        **task_stats(),
-        status_filter=status_filter,
-        priority_filter=priority_filter,
-        tag_filter=tag_filter,
-        search=search,
-        sort=sort,
+        all_tags=all_tags,
+        status_counts=status_counts,
+        priority_counts=priority_counts,
+        completion_pct=completion_pct,
+        **stats,
+        **filters,
     )
 
 
+
+def ai_suggest_task(title, description="", lang="pt"):
+    """Lightweight local assistant: suggests priority, due date, tags, subtasks and description."""
+    text = f"{title} {description}".lower()
+    pt = lang == "pt"
+
+    # priority
+    priority = "media"
+    high_kw = ["urgente", "asap", "hoje", "imediat", "agora", "crítico", "critico", "atras", "bug", "erro", "falha", "pagar", "venc"]
+    low_kw = ["ideia", "quando der", "algum dia", "opcional", "ler", "estudar", "pesquisar", "maybe", "someday"]
+    if any(k in text for k in high_kw):
+        priority = "alta"
+    elif any(k in text for k in low_kw):
+        priority = "baixa"
+
+    # due date suggestion
+    today = date.today()
+    due = None
+    if any(k in text for k in ["hoje", "today"]):
+        due = today
+    elif any(k in text for k in ["amanhã", "amanha", "tomorrow"]):
+        due = today + timedelta(days=1)
+    elif any(k in text for k in ["semana", "week"]):
+        due = today + timedelta(days=7)
+    elif any(k in text for k in ["mês", "mes", "month"]):
+        due = today + timedelta(days=30)
+    elif priority == "alta":
+        due = today + timedelta(days=1)
+    elif priority == "media":
+        due = today + timedelta(days=3)
+
+    # tags
+    tag_map = {
+        "trabalho": ["trabalho", "reuni", "cliente", "projeto", "relat", "email", "meeting", "work", "report"],
+        "pessoal": ["pessoal", "casa", "fam", "compr", "personal", "home"],
+        "estudo": ["estud", "ler", "curso", "prova", "aula", "learn", "study", "read"],
+        "saude": ["saude", "saúde", "medic", "exerc", "academ", "health", "doctor"],
+        "financeiro": ["pagar", "conta", "boleto", "dinheiro", "fatura", "budget", "invoice"],
+        "urgente": ["urgente", "asap", "imediat", "crit"],
+    }
+    tags = []
+    for tag, kws in tag_map.items():
+        if any(k in text for k in kws):
+            tags.append(tag)
+    if not tags:
+        tags = ["geral"] if pt else ["general"]
+
+    # subtasks
+    base = (title or "").strip() or ("Tarefa" if pt else "Task")
+    if any(k in text for k in ["relat", "report", "document"]):
+        subs = ["Levantar informações", "Escrever rascunho", "Revisar e finalizar"] if pt else ["Gather information", "Write draft", "Review and finalize"]
+    elif any(k in text for k in ["reuni", "meeting"]):
+        subs = ["Definir pauta", "Preparar materiais", "Confirmar participantes"] if pt else ["Define agenda", "Prepare materials", "Confirm participants"]
+    elif any(k in text for k in ["bug", "erro", "falha", "fix"]):
+        subs = ["Reproduzir o problema", "Implementar correção", "Testar e validar"] if pt else ["Reproduce issue", "Implement fix", "Test and validate"]
+    elif any(k in text for k in ["compr", "buy"]):
+        subs = ["Listar itens", "Comparar preços", "Concluir compra"] if pt else ["List items", "Compare prices", "Complete purchase"]
+    elif any(k in text for k in ["estud", "study", "ler", "read"]):
+        subs = ["Separar material", "Estudar em blocos", "Revisar pontos principais"] if pt else ["Gather material", "Study in blocks", "Review key points"]
+    else:
+        subs = [f"Planejar: {base}", f"Executar: {base}", f"Revisar resultado"] if pt else [f"Plan: {base}", f"Do: {base}", "Review result"]
+
+    # improved description
+    if description.strip():
+        improved = description.strip()
+    else:
+        if pt:
+            improved = f"Objetivo: {base}.\nPróximo passo: definir a primeira ação e concluir com revisão."
+        else:
+            improved = f"Goal: {base}.\nNext step: define the first action and finish with a review."
+
+    # recurrence suggestion
+    recurrence = "nenhuma"
+    if any(k in text for k in ["todo dia", "diari", "daily"]):
+        recurrence = "diaria"
+    elif any(k in text for k in ["toda semana", "semanal", "weekly"]):
+        recurrence = "semanal"
+    elif any(k in text for k in ["todo mês", "mensal", "monthly"]):
+        recurrence = "mensal"
+
+    return {
+        "title": title,
+        "priority": priority,
+        "due_date": due.isoformat() if due else "",
+        "tags": tags,
+        "subtasks": subs,
+        "description": improved,
+        "recurrence": recurrence,
+        "summary": ("Sugestão gerada com base no título/descrição." if pt else "Suggestion generated from title/description."),
+    }
+
+
+@app.route("/api/ai/suggest", methods=["POST"])
+@login_required
+def api_ai_suggest():
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or request.form.get("title") or "").strip()
+    description = (data.get("description") or request.form.get("description") or "").strip()
+    if not title:
+        return jsonify({"error": t("flash.title_required")}), 400
+    suggestion = ai_suggest_task(title, description, get_lang())
+    return jsonify(suggestion)
+
+
+def ai_chat_reply(message, lang="pt"):
+    """Context-aware local assistant used by the dedicated AI chat page."""
+    import re
+    pt = lang == "pt"
+    raw = (message or "").strip()
+    text = raw.lower()
+    today = date.today()
+
+    # Intent: create a task straight from the conversation.
+    m = re.search(r"(?:criar|crie|nova|adicionar|adicione|add)\s+(?:uma\s+)?(?:nova\s+)?tarefa\s*[:\-]?\s*(.+)", raw, re.IGNORECASE)
+    if m:
+        title = m.group(1).strip().rstrip(".!?")
+        if title:
+            sug = ai_suggest_task(title, "", lang)
+            due, _ = parse_due_date(sug.get("due_date", ""))
+            task = Task(
+                title=title[:200],
+                description=sug.get("description", ""),
+                priority=sug.get("priority", "media"),
+                status="pendente",
+                recurrence=sug.get("recurrence", "nenhuma"),
+                due_date=due,
+            )
+            db.session.add(task)
+            for tag in sug.get("tags", []):
+                task.tags.append(get_or_create_tag(tag))
+            for st in sug.get("subtasks", []):
+                task.subtasks.append(Subtask(title=st, done=False))
+            db.session.commit()
+            prio = {"alta": t("prio.high"), "media": t("prio.medium"), "baixa": t("prio.low")}.get(task.priority, task.priority)
+            if pt:
+                reply = (f'Criei a tarefa "{task.title}" com prioridade {prio}. '
+                         f'Adicionei {len(sug.get("tags", []))} tag(s) e {len(sug.get("subtasks", []))} subtarefa(s) sugeridas.')
+            else:
+                reply = (f'Created task "{task.title}" with {prio} priority. '
+                         f'Added {len(sug.get("tags", []))} tags and {len(sug.get("subtasks", []))} suggested subtasks.')
+            return {"reply": reply, "suggestion": sug, "created_task_id": task.id}
+
+    pending = Task.query.filter(Task.status != "concluida").count()
+    done = Task.query.filter_by(status="concluida").count()
+    overdue = Task.query.filter(Task.due_date < today, Task.status != "concluida").count()
+    due_today = Task.query.filter(Task.due_date == today, Task.status != "concluida").count()
+
+    if any(k in text for k in ["olá", "ola", "oi", "hello", "hi", "bom dia", "boa tarde", "boa noite", "hey"]):
+        reply = ("Olá! Sou o assistente do Task Manager. Posso mostrar um resumo, listar tarefas pendentes, "
+                 "sugerir por onde começar e até criar tarefas. Como posso ajudar?") if pt else (
+                 "Hi! I'm the Task Manager assistant. I can show a summary, list pending tasks, "
+                 "suggest what to work on and even create tasks. How can I help?")
+        return {"reply": reply, "stats": {"pending": pending, "done": done, "overdue": overdue}}
+
+    if any(k in text for k in ["ajuda", "help", "o que você", "o que voce", "como funciona", "comandos", "options"]):
+        if pt:
+            reply = ("Posso ajudar com:\n"
+                     "• Resumo das tarefas (\"como estou?\")\n"
+                     "• Lista de pendentes (\"o que tenho que fazer?\")\n"
+                     "• Prioridade do momento (\"o que faço agora?\")\n"
+                     "• Tarefas atrasadas ou com prazo hoje\n"
+                     "• Criar tarefa (\"criar tarefa pagar boleto amanhã\")")
+        else:
+            reply = ("I can help with:\n"
+                     "• Task summary (\"how am I doing?\")\n"
+                     "• Pending list (\"what do I have to do?\")\n"
+                     "• What to focus on now (\"what should I do next?\")\n"
+                     "• Overdue tasks or tasks due today\n"
+                     "• Creating tasks (\"create task pay invoice tomorrow\")")
+        return {"reply": reply}
+
+    if any(k in text for k in ["resumo", "status", "quantas tarefas", "quantos", "visão geral", "visao geral", "overview", "como estou", "balanço", "balanco", "relatório", "relatorio"]):
+        if pt:
+            reply = (f"Você tem {pending} tarefa(s) pendente(s) e {done} concluída(s). "
+                     f"{overdue} estão atrasadas e {due_today} vencem hoje. "
+                     + ("Quer que eu sugira por onde começar?" if pending else "Tudo em dia!"))
+        else:
+            reply = (f"You have {pending} pending task(s) and {done} completed. "
+                     f"{overdue} are overdue and {due_today} are due today. "
+                     + ("Want me to suggest where to start?" if pending else "All caught up!"))
+        return {"reply": reply, "stats": {"pending": pending, "done": done, "overdue": overdue, "due_today": due_today}}
+
+    if "atrasad" in text or "overdue" in text:
+        tasks = Task.query.filter(Task.due_date < today, Task.status != "concluida").order_by(Task.due_date).limit(8).all()
+        if not tasks:
+            reply = "Nenhuma tarefa atrasada. Ótimo!" if pt else "No overdue tasks. Nice work!"
+        else:
+            lines = [f"- {x.title} ({x.due_date.strftime('%d/%m')})" for x in tasks]
+            head = "Tarefas atrasadas:" if pt else "Overdue tasks:"
+            reply = head + "\n" + "\n".join(lines)
+        return {"reply": reply, "stats": {"overdue": overdue}}
+
+    if "hoje" in text or "today" in text:
+        tasks = Task.query.filter(Task.due_date == today, Task.status != "concluida").all()
+        if not tasks:
+            reply = "Nenhuma tarefa com prazo para hoje." if pt else "No tasks due today."
+        else:
+            head = "Com prazo para hoje:" if pt else "Due today:"
+            reply = head + "\n" + "\n".join(f"- {x.title}" for x in tasks[:8])
+        return {"reply": reply, "stats": {"due_today": due_today}}
+
+    if any(k in text for k in ["o que faço", "o que faco", "por onde", "qual tarefa", "próxima", "proxima", "sugira", "sugestão", "sugestao", "começar", "comecar", "prioridade", "foco", "next", "what should", "recommend"]):
+        candidates = [x for x in Task.query.filter(Task.status != "concluida").all()]
+        candidates.sort(key=lambda x: x.urgency_score, reverse=True)
+        if not candidates:
+            reply = "Não há tarefas pendentes no momento." if pt else "There are no pending tasks right now."
+        else:
+            nxt = candidates[0]
+            why = []
+            if nxt.is_overdue:
+                why.append("atrasada" if pt else "overdue")
+            if nxt.priority == "alta":
+                why.append("prioridade alta" if pt else "high priority")
+            if nxt.due_date:
+                why.append(f"prazo {nxt.due_date.strftime('%d/%m')}" if pt else f"due {nxt.due_date.strftime('%m/%d')}")
+            reason = (" por ser " + ", ".join(why)) if why else ""
+            reply = ((f"Comece por \"{nxt.title}\"{reason}. ") if pt else (f"Start with \"{nxt.title}\"{reason}. "))
+            reply += (f"Restam {pending} tarefa(s) pendente(s)." if pt else f"{pending} pending task(s) remain.")
+        return {"reply": reply, "stats": {"pending": pending}}
+
+    if any(k in text for k in ["conclu", "done", "complet", "finaliz"]):
+        reply = (f"Você já concluiu {done} tarefa(s)." if pt else f"You've completed {done} task(s).")
+        return {"reply": reply, "stats": {"done": done}}
+
+    if any(k in text for k in ["pendente", "listar", "minhas tarefas", "o que tenho", "my tasks", "list tasks", "tarefas"]):
+        tasks = [x for x in Task.query.filter(Task.status != "concluida").all()]
+        tasks.sort(key=lambda x: x.urgency_score, reverse=True)
+        if not tasks:
+            reply = "Nenhuma tarefa pendente. Você está em dia!" if pt else "No pending tasks. You're all caught up!"
+        else:
+            head = "Tarefas pendentes (mais urgentes primeiro):" if pt else "Pending tasks (most urgent first):"
+            reply = head + "\n" + "\n".join(f"- {x.title}" for x in tasks[:8])
+        return {"reply": reply, "stats": {"pending": pending}}
+
+    # Fallback: treat the message as a possible task idea and offer a suggestion.
+    sug = ai_suggest_task(raw, "", lang)
+    if pt:
+        reply = (f'Posso transformar "{raw}" em uma tarefa. Sugiro prioridade '
+                 f'{ {"baixa":"baixa","media":"média","alta":"alta"}.get(sug["priority"], sug["priority"]) }, '
+                 f'tags {", ".join(sug["tags"])} e {len(sug["subtasks"])} subtarefas. '
+                 f'Diga "criar tarefa {raw}" para eu criar, ou abra o formulário para revisar.')
+    else:
+        reply = (f'I can turn "{raw}" into a task. I suggest {sug["priority"]} priority, '
+                 f'tags {", ".join(sug["tags"])} and {len(sug["subtasks"])} subtasks. '
+                 f'Say "create task {raw}" to add it, or open the form to review.')
+    return {"reply": reply, "suggestion": sug, "stats": {"pending": pending}}
+
+
+@app.route("/ai")
+@login_required
+def ai_chat():
+    return render_template("ai_chat.html")
+
+
+@app.route("/api/ai/chat", methods=["POST"])
+@login_required
+def api_ai_chat():
+    data = request.get_json(silent=True) or {}
+    message = (data.get("message") or "").strip()
+    if not message:
+        return jsonify({"error": t("ai.chat.empty")}), 400
+    return jsonify(ai_chat_reply(message, get_lang()))
+
+
+def save_task_from_form(task, form, files=None, creating=False):
+    task.title = form.get("title", "").strip()
+    task.description = form.get("description", "").strip()
+    priority = form.get("priority", "media")
+    task.priority = priority if priority in VALID_PRIORITIES else "media"
+    status = form.get("status", "pendente")
+    task.status = status if status in VALID_STATUSES else "pendente"
+    recurrence = form.get("recurrence", "nenhuma")
+    task.recurrence = recurrence if recurrence in VALID_RECURRENCES else "nenhuma"
+    due_date, ok = parse_due_date(form.get("due_date", ""))
+    if not ok:
+        return False, "flash.invalid_date"
+    task.due_date = due_date
+    task.tags = []
+    for name in parse_tags(form.get("tags", "")):
+        task.tags.append(get_or_create_tag(name))
+    # subtasks (one per line) - replace on edit for simplicity
+    if form.get("subtasks") is not None:
+        if not creating:
+            for s in list(task.subtasks):
+                db.session.delete(s)
+        for title in parse_subtasks(form.get("subtasks", "")):
+            db.session.add(Subtask(task=task, title=title, done=False))
+    if files:
+        save_attachments(task, files)
+    return True, None
+
+
 @app.route("/create", methods=["GET", "POST"])
+@login_required
 def create():
     if request.method == "POST":
         title = request.form.get("title", "").strip()
         if not title:
             flash(t("flash.title_required"), "error")
             return redirect(url_for("create"))
-
-        description = request.form.get("description", "").strip()
-        priority = request.form.get("priority", "media")
-        if priority not in VALID_PRIORITIES:
-            priority = "media"
-        status = request.form.get("status", "pendente")
-        if status not in VALID_STATUSES:
-            status = "pendente"
-
-        due_date, ok = parse_due_date(request.form.get("due_date", ""))
-        if not ok:
-            flash(t("flash.invalid_date"), "error")
-            return redirect(url_for("create"))
-
-        task = Task(
-            title=title,
-            description=description,
-            priority=priority,
-            status=status,
-            due_date=due_date,
-        )
+        task = Task(title=title)
         db.session.add(task)
         db.session.flush()
-        for name in parse_tags(request.form.get("tags", "")):
-            task.tags.append(get_or_create_tag(name))
-        db.session.commit()
-        save_attachments(task, request.files.getlist("attachments"))
+        ok, err = save_task_from_form(task, request.form, request.files.getlist("attachments"), creating=True)
+        if not ok:
+            db.session.rollback()
+            flash(t(err), "error")
+            return redirect(url_for("create"))
+        log_activity(task.id, "created", f"Task '{task.title}' created")
+        notify(f"Nova tarefa: {task.title}", "success")
         db.session.commit()
         flash(t("flash.created"), "success")
-        return redirect(url_for("tasks"))
-
+        return redirect(url_for("task_detail", task_id=task.id) if request.form.get("save_and_view") else url_for("tasks"))
     return render_template("form.html", task=None, action="create")
 
 
+def maybe_create_recurrence(task):
+    if task.status != "concluida" or task.recurrence not in ("diaria", "semanal", "mensal"):
+        return None
+    next_due = next_due_date(task.due_date, task.recurrence)
+    if not next_due:
+        return None
+    # avoid duplicate same title/due/status pending
+    exists = Task.query.filter_by(title=task.title, due_date=next_due, status="pendente", recurrence=task.recurrence).first()
+    if exists:
+        return None
+    clone = Task(title=task.title, description=task.description, priority=task.priority,
+                 status="pendente", recurrence=task.recurrence, due_date=next_due)
+    db.session.add(clone)
+    db.session.flush()
+    for tag in task.tags:
+        clone.tags.append(tag)
+    for st in task.subtasks:
+        db.session.add(Subtask(task=clone, title=st.title, done=False))
+    log_activity(clone.id, "recurrence_created", f"Auto-created from task {task.id}")
+    return clone
+
+
 @app.route("/edit/<int:task_id>", methods=["GET", "POST"])
+@login_required
 def edit(task_id):
     task = Task.query.get_or_404(task_id)
-
     if request.method == "POST":
         title = request.form.get("title", "").strip()
         if not title:
             flash(t("flash.title_required"), "error")
             return redirect(url_for("edit", task_id=task_id))
-
+        before = (task.status, task.priority, task.due_date, task.recurrence)
         task.title = title
-        task.description = request.form.get("description", "").strip()
-
-        priority = request.form.get("priority", task.priority)
-        if priority in VALID_PRIORITIES:
-            task.priority = priority
-        status = request.form.get("status", task.status)
-        if status in VALID_STATUSES:
-            task.status = status
-
-        due_date, ok = parse_due_date(request.form.get("due_date", ""))
+        ok, err = save_task_from_form(task, request.form, request.files.getlist("attachments"), creating=False)
         if not ok:
-            flash(t("flash.invalid_date"), "error")
+            db.session.rollback()
+            flash(t(err), "error")
             return redirect(url_for("edit", task_id=task_id))
-        task.due_date = due_date
-
-        task.tags = []
-        for name in parse_tags(request.form.get("tags", "")):
-            task.tags.append(get_or_create_tag(name))
-
         task.updated_at = datetime.now()
-        save_attachments(task, request.files.getlist("attachments"))
+        changes = []
+        if before[0] != task.status: changes.append(f"status:{before[0]}->{task.status}")
+        if before[1] != task.priority: changes.append(f"priority:{before[1]}->{task.priority}")
+        if before[2] != task.due_date: changes.append(f"due:{before[2]}->{task.due_date}")
+        if before[3] != task.recurrence: changes.append(f"recurrence:{before[3]}->{task.recurrence}")
+        log_activity(task.id, "updated", ", ".join(changes) or "Task edited")
+        if task.status == "concluida":
+            maybe_create_recurrence(task)
         db.session.commit()
         flash(t("flash.updated"), "success")
-        return redirect(url_for("tasks"))
-
+        return redirect(url_for("task_detail", task_id=task.id))
     return render_template("form.html", task=task, action="edit")
 
 
+@app.route("/task/<int:task_id>")
+@login_required
+def task_detail(task_id):
+    task = Task.query.get_or_404(task_id)
+    activities = task.activities.limit(30).all()
+    comments = task.comments.limit(50).all()
+    return render_template("task_detail.html", task=task, activities=activities, comments=comments)
+
+
 @app.route("/toggle/<int:task_id>", methods=["POST"])
+@login_required
 def toggle(task_id):
     task = Task.query.get_or_404(task_id)
-    task.status = "concluida" if task.status == "pendente" else "pendente"
+    if task.status == "concluida":
+        task.status = "pendente"
+    else:
+        task.status = "concluida"
     task.updated_at = datetime.now()
+    log_activity(task.id, "status_changed", f"Status set to {task.status}")
+    if task.status == "concluida":
+        maybe_create_recurrence(task)
+        notify(f"Tarefa concluída: {task.title}", "success")
     db.session.commit()
-    status_key = "status.done" if task.status == "concluida" else "status.pending"
-    flash(t("flash.marked", status=t(status_key)), "success")
+    status_map = {"pendente": "status.pending", "em_andamento": "status.in_progress", "concluida": "status.done"}
+    flash(t("flash.marked", status=t(status_map.get(task.status, "status.pending"))), "success")
     return redirect(request.referrer or url_for("tasks"))
 
 
+@app.route("/task/<int:task_id>/status/<status>", methods=["POST"])
+@login_required
+def set_status(task_id, status):
+    task = Task.query.get_or_404(task_id)
+    if status not in VALID_STATUSES:
+        flash(t("flash.invalid_status"), "error")
+        return redirect(request.referrer or url_for("tasks"))
+    task.status = status
+    task.updated_at = datetime.now()
+    log_activity(task.id, "status_changed", f"Status set to {status}")
+    if status == "concluida":
+        maybe_create_recurrence(task)
+    db.session.commit()
+    flash(t("flash.updated"), "success")
+    return redirect(request.referrer or url_for("task_detail", task_id=task.id))
+
+
 @app.route("/delete/<int:task_id>", methods=["POST"])
+@login_required
 def delete(task_id):
     task = Task.query.get_or_404(task_id)
     for att in task.attachments:
@@ -417,62 +1004,326 @@ def delete(task_id):
             os.remove(os.path.join(app.config["UPLOAD_FOLDER"], att.stored_name))
         except OSError:
             pass
+    title = task.title
     db.session.delete(task)
+    log_activity(None, "deleted", f"Task '{title}' deleted")
     db.session.commit()
     flash(t("flash.deleted"), "success")
     return redirect(url_for("tasks"))
 
 
+@app.route("/bulk", methods=["POST"])
+@login_required
+def bulk_action():
+    ids = request.form.getlist("task_ids", type=int)
+    action = request.form.get("action", "")
+    if not ids:
+        flash(t("flash.bulk_none"), "error")
+        return redirect(request.referrer or url_for("tasks"))
+    tasks_q = Task.query.filter(Task.id.in_(ids)).all()
+    count = 0
+    for task in tasks_q:
+        if action == "complete":
+            if task.status != "concluida":
+                task.status = "concluida"; task.updated_at = datetime.now(); maybe_create_recurrence(task); count += 1
+        elif action == "pending":
+            task.status = "pendente"; task.updated_at = datetime.now(); count += 1
+        elif action == "in_progress":
+            task.status = "em_andamento"; task.updated_at = datetime.now(); count += 1
+        elif action == "delete":
+            for att in task.attachments:
+                try: os.remove(os.path.join(app.config["UPLOAD_FOLDER"], att.stored_name))
+                except OSError: pass
+            db.session.delete(task); count += 1
+        elif action == "priority" and request.form.get("priority") in VALID_PRIORITIES:
+            task.priority = request.form["priority"]; task.updated_at = datetime.now(); count += 1
+        elif action == "add_tag":
+            for name in parse_tags(request.form.get("tag", "")):
+                tag = get_or_create_tag(name)
+                if tag not in task.tags: task.tags.append(tag)
+            task.updated_at = datetime.now(); count += 1
+    if action != "delete":
+        log_activity(None, "bulk_action", f"{action} on {count} tasks")
+    db.session.commit()
+    flash(t("flash.bulk_done", count=count), "success")
+    return redirect(request.referrer or url_for("tasks"))
+
+
+@app.route("/task/<int:task_id>/subtasks", methods=["POST"])
+@login_required
+def add_subtask(task_id):
+    task = Task.query.get_or_404(task_id)
+    title = (request.form.get("title") or "").strip()
+    if title:
+        db.session.add(Subtask(task_id=task.id, title=title[:200]))
+        log_activity(task.id, "subtask_added", title)
+        db.session.commit()
+    return redirect(url_for("task_detail", task_id=task.id))
+
+
+@app.route("/subtasks/<int:subtask_id>/toggle", methods=["POST"])
+@login_required
+def toggle_subtask(subtask_id):
+    sub = Subtask.query.get_or_404(subtask_id)
+    sub.done = not sub.done
+    log_activity(sub.task_id, "subtask_toggled", f"{sub.title}: {'done' if sub.done else 'open'}")
+    db.session.commit()
+    return redirect(request.referrer or url_for("task_detail", task_id=sub.task_id))
+
+
+@app.route("/subtasks/<int:subtask_id>/delete", methods=["POST"])
+@login_required
+def delete_subtask(subtask_id):
+    sub = Subtask.query.get_or_404(subtask_id)
+    tid = sub.task_id
+    db.session.delete(sub)
+    log_activity(tid, "subtask_deleted", sub.title)
+    db.session.commit()
+    return redirect(request.referrer or url_for("task_detail", task_id=tid))
+
+
+@app.route("/task/<int:task_id>/comments", methods=["POST"])
+@login_required
+def add_comment(task_id):
+    task = Task.query.get_or_404(task_id)
+    body = (request.form.get("body") or "").strip()
+    author = (request.form.get("author") or (current_user().username if current_user() else "user")).strip() or "user"
+    if body:
+        db.session.add(Comment(task_id=task.id, author=author[:80], body=body[:2000]))
+        log_activity(task.id, "comment_added", f"{author}: {body[:80]}")
+        db.session.commit()
+    return redirect(url_for("task_detail", task_id=task.id))
+
+
+@app.route("/comments/<int:comment_id>/delete", methods=["POST"])
+@login_required
+def delete_comment(comment_id):
+    comment = Comment.query.get_or_404(comment_id)
+    tid = comment.task_id
+    db.session.delete(comment)
+    db.session.commit()
+    return redirect(request.referrer or url_for("task_detail", task_id=tid))
+
+
+@app.route("/calendar")
+@login_required
+def calendar_view():
+    month_str = request.args.get("month")
+    today = date.today()
+    if month_str:
+        try:
+            year, month = [int(x) for x in month_str.split("-")]
+            first = date(year, month, 1)
+        except Exception:
+            first = date(today.year, today.month, 1)
+    else:
+        first = date(today.year, today.month, 1)
+    # month bounds
+    if first.month == 12:
+        next_month = date(first.year + 1, 1, 1)
+    else:
+        next_month = date(first.year, first.month + 1, 1)
+    prev_month = date(first.year - 1, 12, 1) if first.month == 1 else date(first.year, first.month - 1, 1)
+    tasks_in_month = Task.query.filter(Task.due_date.isnot(None), Task.due_date >= first, Task.due_date < next_month).order_by(Task.due_date.asc(), Task.priority.desc()).all()
+    by_day = {}
+    for task in tasks_in_month:
+        by_day.setdefault(task.due_date.day, []).append(task)
+    import calendar as cal
+    weeks = cal.Calendar(firstweekday=0).monthdayscalendar(first.year, first.month)
+    return render_template("calendar.html", first=first, prev_month=prev_month, next_month=next_month, weeks=weeks, by_day=by_day, today=today)
+
+
+@app.route("/calendar/reschedule/<int:task_id>", methods=["POST"])
+@login_required
+def calendar_reschedule(task_id):
+    task = Task.query.get_or_404(task_id)
+    due_date, ok = parse_due_date(request.form.get("due_date", ""))
+    if not ok:
+        flash(t("flash.invalid_date"), "error")
+    else:
+        task.due_date = due_date
+        task.updated_at = datetime.now()
+        log_activity(task.id, "rescheduled", f"Due date set to {due_date}")
+        db.session.commit()
+        flash(t("flash.updated"), "success")
+    return redirect(request.referrer or url_for("calendar_view"))
+
+
+@app.route("/export.csv")
+@login_required
+def export_csv():
+    query, _ = build_task_query(request.args)
+    tasks_list = query.all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id","title","description","priority","status","recurrence","due_date","tags","subtasks_done","subtasks_total","created_at"])
+    for task in tasks_list:
+        p = task.subtask_progress
+        writer.writerow([task.id, task.title, task.description, task.priority, task.status, task.recurrence,
+                         task.due_date.isoformat() if task.due_date else "", ";".join(tg.name for tg in task.tags),
+                         p["done"], p["total"], task.created_at.isoformat()])
+    return Response(buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition":"attachment; filename=tasks.csv"})
+
+
+@app.route("/export.json")
+@login_required
+def export_json():
+    query, _ = build_task_query(request.args)
+    tasks_list = query.all()
+    return Response(json.dumps([t.to_dict() for t in tasks_list], ensure_ascii=False, indent=2),
+                    mimetype="application/json", headers={"Content-Disposition":"attachment; filename=tasks.json"})
+
+
+@app.route("/import", methods=["POST"])
+@login_required
+def import_tasks():
+    file = request.files.get("file")
+    if not file or not file.filename:
+        flash(t("flash.import_invalid"), "error")
+        return redirect(url_for("tasks"))
+    name = file.filename.lower()
+    count = 0
+    try:
+        if name.endswith(".json"):
+            payload = json.load(file.stream)
+            items = payload if isinstance(payload, list) else payload.get("tasks", [])
+        elif name.endswith(".csv"):
+            stream = io.StringIO(file.stream.read().decode("utf-8-sig"))
+            items = list(csv.DictReader(stream))
+        else:
+            flash(t("flash.import_invalid"), "error")
+            return redirect(url_for("tasks"))
+        for item in items:
+            title = (item.get("title") or "").strip()
+            if not title: continue
+            due_date, ok = parse_due_date(item.get("due_date"))
+            if not ok: due_date = None
+            task = Task(
+                title=title[:200],
+                description=(item.get("description") or "")[:5000],
+                priority=item.get("priority") if item.get("priority") in VALID_PRIORITIES else "media",
+                status=item.get("status") if item.get("status") in VALID_STATUSES else "pendente",
+                recurrence=item.get("recurrence") if item.get("recurrence") in VALID_RECURRENCES else "nenhuma",
+                due_date=due_date,
+            )
+            db.session.add(task); db.session.flush()
+            tags = item.get("tags") or []
+            if isinstance(tags, str): tags = tags.replace(";", ",").split(",")
+            for nm in parse_tags(",".join([str(x) for x in tags])):
+                task.tags.append(get_or_create_tag(nm))
+            count += 1
+        log_activity(None, "imported", f"Imported {count} tasks")
+        db.session.commit()
+        flash(t("flash.imported", count=count), "success")
+    except Exception:
+        db.session.rollback()
+        flash(t("flash.import_invalid"), "error")
+    return redirect(url_for("tasks"))
+
+
+@app.route("/notifications")
+@login_required
+def notifications():
+    items = Notification.query.order_by(Notification.created_at.desc()).limit(100).all()
+    return render_template("notifications.html", notifications=items)
+
+
+@app.route("/notifications/read", methods=["POST"])
+@login_required
+def notifications_read():
+    Notification.query.filter_by(read=False).update({"read": True})
+    db.session.commit()
+    return redirect(request.referrer or url_for("notifications"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not AUTH_REQUIRED:
+        return redirect(url_for("index"))
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        user = User.query.filter_by(username=username).first()
+        if user and user.check_password(password):
+            session["user_id"] = user.id
+            session["username"] = user.username
+            flash(t("flash.logged_in"), "success")
+            nxt = request.args.get("next") or url_for("tasks")
+            return redirect(nxt)
+        flash(t("flash.login_failed"), "error")
+    return render_template("login.html")
+
+
+@app.route("/logout", methods=["POST", "GET"])
+def logout():
+    session.pop("user_id", None)
+    session.pop("username", None)
+    flash(t("flash.logged_out"), "success")
+    return redirect(url_for("index"))
+
+
 @app.route("/api/tasks", methods=["GET"])
+@api_auth_required
 def api_tasks():
-    tasks = Task.query.order_by(Task.created_at.desc()).all()
-    return {"tasks": [task.to_dict() for task in tasks]}
+    query, _ = build_task_query(request.args)
+    page = parse_int(request.args.get("page"))
+    per_page = parse_int(request.args.get("per_page"))
+    if page and per_page:
+        per_page = max(1, min(per_page, 100))
+        pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+        return {"tasks": [task.to_dict() for task in pagination.items], "page": page, "pages": pagination.pages, "total": pagination.total}
+    tasks_list = query.all()
+    return {"tasks": [task.to_dict() for task in tasks_list], "total": len(tasks_list)}
 
 
 @app.route("/api/tasks/<int:task_id>", methods=["GET"])
+@api_auth_required
 def api_task(task_id):
     task = Task.query.get_or_404(task_id)
-    return task.to_dict()
+    data = task.to_dict()
+    data["activities"] = [{"id": a.id, "action": a.action, "detail": a.detail, "created_at": a.created_at.isoformat()} for a in task.activities.limit(50)]
+    return data
 
 
 @app.route("/api/tasks", methods=["POST"])
+@api_auth_required
 def api_create_task():
     data = request.get_json(silent=True) or {}
     title = (data.get("title") or "").strip()
     if not title:
         return {"error": "O campo 'title' é obrigatorio."}, 400
-
     priority = data.get("priority", "media")
     if priority not in VALID_PRIORITIES:
         return {"error": f"priority deve ser um de {VALID_PRIORITIES}."}, 400
     status = data.get("status", "pendente")
     if status not in VALID_STATUSES:
         return {"error": f"status deve ser um de {VALID_STATUSES}."}, 400
-
+    recurrence = data.get("recurrence", "nenhuma")
+    if recurrence not in VALID_RECURRENCES:
+        return {"error": f"recurrence deve ser um de {VALID_RECURRENCES}."}, 400
     due_date, ok = parse_due_date(data.get("due_date"))
     if not ok:
         return {"error": "due_date deve estar no formato YYYY-MM-DD."}, 400
-
-    task = Task(
-        title=title,
-        description=data.get("description", "") or "",
-        priority=priority,
-        status=status,
-        due_date=due_date,
-    )
-    db.session.add(task)
-    db.session.flush()
-    for name in parse_tags(data.get("tags", "") if isinstance(data.get("tags"), str) else ",".join(data.get("tags") or [])):
+    task = Task(title=title, description=data.get("description", "") or "", priority=priority, status=status, recurrence=recurrence, due_date=due_date)
+    db.session.add(task); db.session.flush()
+    tags = data.get("tags", [])
+    if isinstance(tags, str): tags = tags.split(",")
+    for name in parse_tags(",".join([str(x) for x in tags])):
         task.tags.append(get_or_create_tag(name))
+    for st in data.get("subtasks", []) or []:
+        st_title = (st.get("title") if isinstance(st, dict) else str(st)).strip()
+        if st_title:
+            db.session.add(Subtask(task=task, title=st_title[:200], done=bool(st.get("done")) if isinstance(st, dict) else False))
+    log_activity(task.id, "created", "Created via API")
     db.session.commit()
     return task.to_dict(), 201
 
 
-@app.route("/api/tasks/<int:task_id>", methods=["PUT"])
+@app.route("/api/tasks/<int:task_id>", methods=["PUT", "PATCH"])
+@api_auth_required
 def api_update_task(task_id):
     task = Task.query.get_or_404(task_id)
     data = request.get_json(silent=True) or {}
-
     if "title" in data:
         title = (data.get("title") or "").strip()
         if not title:
@@ -488,6 +1339,10 @@ def api_update_task(task_id):
         if data["status"] not in VALID_STATUSES:
             return {"error": "Status inválido."}, 400
         task.status = data["status"]
+    if "recurrence" in data:
+        if data["recurrence"] not in VALID_RECURRENCES:
+            return {"error": "Recorrência inválida."}, 400
+        task.recurrence = data["recurrence"]
     if "due_date" in data:
         due_date, ok = parse_due_date(data.get("due_date"))
         if not ok:
@@ -497,15 +1352,25 @@ def api_update_task(task_id):
         task.tags = []
         raw = data["tags"]
         names = raw if isinstance(raw, list) else str(raw).split(",")
-        for name in parse_tags(",".join(names)):
+        for name in parse_tags(",".join([str(x) for x in names])):
             task.tags.append(get_or_create_tag(name))
-
+    if "subtasks" in data:
+        for s in list(task.subtasks):
+            db.session.delete(s)
+        for st in data.get("subtasks") or []:
+            st_title = (st.get("title") if isinstance(st, dict) else str(st)).strip()
+            if st_title:
+                db.session.add(Subtask(task=task, title=st_title[:200], done=bool(st.get("done")) if isinstance(st, dict) else False))
     task.updated_at = datetime.now()
+    log_activity(task.id, "updated", "Updated via API")
+    if task.status == "concluida":
+        maybe_create_recurrence(task)
     db.session.commit()
     return task.to_dict()
 
 
 @app.route("/api/tasks/<int:task_id>", methods=["DELETE"])
+@api_auth_required
 def api_delete_task(task_id):
     task = Task.query.get_or_404(task_id)
     db.session.delete(task)
@@ -513,7 +1378,30 @@ def api_delete_task(task_id):
     return {"deleted": task_id}
 
 
+@app.route("/api/tasks/bulk", methods=["POST"])
+@api_auth_required
+def api_bulk():
+    data = request.get_json(silent=True) or {}
+    ids = data.get("ids") or []
+    action = data.get("action")
+    tasks_q = Task.query.filter(Task.id.in_(ids)).all()
+    count = 0
+    for task in tasks_q:
+        if action == "complete":
+            task.status = "concluida"; count += 1
+        elif action == "delete":
+            db.session.delete(task); count += 1
+        elif action == "set_priority" and data.get("priority") in VALID_PRIORITIES:
+            task.priority = data["priority"]; count += 1
+    db.session.commit()
+    return {"ok": True, "count": count}
 
+
+@app.route("/api/notifications", methods=["GET"])
+@api_auth_required
+def api_notifications():
+    items = Notification.query.order_by(Notification.created_at.desc()).limit(50).all()
+    return {"notifications": [{"id": n.id, "message": n.message, "kind": n.kind, "read": n.read, "created_at": n.created_at.isoformat()} for n in items]}
 
 @app.route("/uploads/<path:filename>")
 def uploaded_file(filename):
@@ -612,6 +1500,7 @@ def send_reminder_emails(days_before=1):
 
 
 @app.route("/reminders", methods=["GET", "POST"])
+@login_required
 def reminders():
     if request.method == "POST":
         days = request.form.get("days", 1, type=int) or 1
@@ -621,7 +1510,47 @@ def reminders():
     return render_template("reminders.html", mail_mode=os.environ.get("MAIL_MODE", "console").lower())
 
 
+def generate_due_notifications():
+    """Create in-app notifications for overdue/due-soon tasks (idempotent per day)."""
+    today = date.today()
+    soon = today + timedelta(days=1)
+    candidates = Task.query.filter(Task.status != "concluida", Task.due_date.isnot(None)).all()
+    created = 0
+    for task in candidates:
+        if task.due_date < today:
+            msg = f"Atrasada: {task.title} ({task.due_date.isoformat()})"
+            kind = "danger"
+        elif task.due_date in (today, soon):
+            msg = f"Prazo próximo: {task.title} ({task.due_date.isoformat()})"
+            kind = "warning"
+        else:
+            continue
+        exists = Notification.query.filter(Notification.message == msg, db.func.date(Notification.created_at) == today).first()
+        if not exists:
+            db.session.add(Notification(message=msg, kind=kind))
+            created += 1
+    if created:
+        db.session.commit()
+    return created
+
+
+@app.before_request
+def ensure_db_and_notifications():
+    # run lightweight setup once per process
+    if not app.config.get("_SCHEMA_READY"):
+        with app.app_context():
+            ensure_schema()
+        app.config["_SCHEMA_READY"] = True
+    endpoint = request.endpoint or ""
+    if endpoint.startswith("static") or endpoint == "favicon":
+        return
+    try:
+        generate_due_notifications()
+    except Exception:
+        db.session.rollback()
+
+
 if __name__ == "__main__":
     with app.app_context():
-        db.create_all()
+        ensure_schema()
     app.run(debug=True, host="0.0.0.0", port=5000)

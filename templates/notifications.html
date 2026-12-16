@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ t('notifications.title') }}{% endblock %}
+{% block breadcrumb %}<span class="crumb-sep">/</span><span class="crumb current">{{ t('notifications.crumb') }}</span>{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ t('notifications.heading') }}</h1>
+    <p class="page-sub">{{ t('notifications.sub') }}</p>
+  </div>
+  <form method="POST" action="{{ url_for('notifications_read') }}">
+    <button class="btn btn-ghost btn-sm" type="submit">{{ t('notifications.mark_read') }}</button>
+  </form>
+</section>
+<div class="notification-list">
+  {% for n in notifications %}
+  <div class="notification-item {{ 'unread' if not n.read }} kind-{{ n.kind }}">
+    <div class="notification-msg">{{ n.message }}</div>
+    <div class="notification-meta">{{ n.created_at.strftime(date_format) }}</div>
+  </div>
+  {% else %}
+  <div class="empty-state"><h3>{{ t('notifications.empty') }}</h3></div>
+  {% endfor %}
+</div>
+{% endblock %}

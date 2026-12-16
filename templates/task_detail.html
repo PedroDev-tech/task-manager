@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}{{ task.title }} - Task Manager{% endblock %}
+{% block breadcrumb %}
+<span class="crumb-sep">/</span>
+<a href="{{ url_for('tasks') }}" class="crumb">{{ t('tasks.crumb') }}</a>
+<span class="crumb-sep">/</span>
+<span class="crumb current">{{ task.title[:40] }}</span>
+{% endblock %}
+{% block content %}
+<section class="page-head detail-head">
+  <div>
+    <h1>{{ task.title }}</h1>
+    <p class="page-sub">{{ t('detail.sub') }}</p>
+  </div>
+  <div class="detail-actions">
+    <a href="{{ url_for('edit', task_id=task.id) }}" class="btn btn-ghost">{{ t('task.edit') }}</a>
+    <form method="POST" action="{{ url_for('toggle', task_id=task.id) }}" style="display:inline">
+      <button type="submit" class="btn btn-primary">{{ t('task.mark_done') if task.status != 'concluida' else t('task.reopen') }}</button>
+    </form>
+  </div>
+</section>
+
+<div class="detail-grid">
+  <section class="detail-card">
+    <div class="detail-meta-row">
+      <span class="priority-badge priority-{{ task.priority }}">{{ t({'alta':'prio.high','media':'prio.medium','baixa':'prio.low'}[task.priority]) }}</span>
+      <span class="status-pill status-{{ task.status }}">{{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[task.status]) }}</span>
+      {% if task.recurrence != 'nenhuma' %}<span class="tag-chip">{{ t('recurrence.' + task.recurrence) }}</span>{% endif %}
+      {% if task.is_overdue %}<span class="overdue">{{ t('task.overdue_tag') }}</span>{% endif %}
+      {% if task.is_due_today %}<span class="due-today">{{ t('task.today_tag') }}</span>{% endif %}
+    </div>
+    {% if task.description %}<p class="detail-desc">{{ task.description }}</p>{% else %}<p class="page-sub">{{ t('detail.no_desc') }}</p>{% endif %}
+    <div class="task-meta">
+      {% if task.due_date %}<span>{{ t('form.label_due') }}: {{ task.due_date.strftime(date_format) }}</span>{% endif %}
+      <span>{{ t('task.created') }} {{ task.created_at.strftime(date_format) }}</span>
+      <span>{{ t('detail.updated') }} {{ task.updated_at.strftime(date_format) }}</span>
+    </div>
+    {% if task.tags %}
+    <div class="task-tags" style="margin-top:.8rem">
+      {% for tag in task.tags %}<a class="tag-chip" href="{{ url_for('tasks', tag=tag.name) }}">{{ tag.name }}</a>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="status-actions" style="margin-top:1rem; display:flex; gap:.5rem; flex-wrap:wrap;">
+      {% for s in ['pendente','em_andamento','concluida'] %}
+      {% if s != task.status %}
+      <form method="POST" action="{{ url_for('set_status', task_id=task.id, status=s) }}">
+        <button class="btn btn-sm btn-ghost" type="submit">{{ t('detail.move_to') }} {{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[s]) }}</button>
+      </form>
+      {% endif %}
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="detail-card">
+    <h3>{{ t('detail.subtasks') }}</h3>
+    {% set prog = task.subtask_progress %}
+    <div class="progress-wrap" aria-label="{{ t('detail.progress') }}">
+      <div class="progress-bar"><span style="width: {{ prog.percent }}%"></span></div>
+      <span class="progress-text">{{ prog.done }}/{{ prog.total }} ({{ prog.percent }}%)</span>
+    </div>
+    <ul class="subtask-list">
+      {% for st in task.subtasks %}
+      <li class="subtask-item {{ 'done' if st.done }}">
+        <form method="POST" action="{{ url_for('toggle_subtask', subtask_id=st.id) }}">
+          <button type="submit" class="toggle-btn {{ 'checked' if st.done }}">{{ '✓' if st.done else '○' }}</button>
+        </form>
+        <span>{{ st.title }}</span>
+        <form method="POST" action="{{ url_for('delete_subtask', subtask_id=st.id) }}">
+          <button type="submit" class="btn btn-sm btn-ghost">×</button>
+        </form>
+      </li>
+      {% else %}
+      <li class="page-sub">{{ t('detail.no_subtasks') }}</li>
+      {% endfor %}
+    </ul>
+    <form method="POST" action="{{ url_for('add_subtask', task_id=task.id) }}" class="inline-add-form">
+      <input type="text" name="title" class="search-input" placeholder="{{ t('detail.add_subtask') }}" maxlength="200">
+      <button class="btn btn-sm btn-primary" type="submit">+</button>
+    </form>
+  </section>
+
+  <section class="detail-card">
+    <h3>{{ t('detail.attachments') }}</h3>
+    <ul class="attachment-list">
+      {% for att in task.attachments %}
+      <li>
+        <a href="{{ url_for('uploaded_file', filename=att.stored_name) }}" target="_blank">{{ att.filename }}</a>
+        <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" style="display:inline">
+          <button type="submit" class="btn btn-sm btn-danger">x</button>
+        </form>
+      </li>
+      {% else %}
+      <li class="page-sub">{{ t('detail.no_attachments') }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="detail-card">
+    <h3>{{ t('detail.comments') }}</h3>
+    <div class="comment-list">
+      {% for c in comments %}
+      <div class="comment-item">
+        <div class="comment-head"><strong>{{ c.author }}</strong><span>{{ c.created_at.strftime(date_format) }}</span></div>
+        <p>{{ c.body }}</p>
+        <form method="POST" action="{{ url_for('delete_comment', comment_id=c.id) }}"><button class="btn btn-sm btn-ghost" type="submit">{{ t('task.delete') }}</button></form>
+      </div>
+      {% else %}
+      <p class="page-sub">{{ t('detail.no_comments') }}</p>
+      {% endfor %}
+    </div>
+    <form method="POST" action="{{ url_for('add_comment', task_id=task.id) }}" class="task-form" style="margin-top:1rem;">
+      <div class="form-group"><label>{{ t('detail.author') }}</label><input name="author" value="{{ current_user.username if current_user else 'user' }}"></div>
+      <div class="form-group"><label>{{ t('detail.comment') }}</label><textarea name="body" rows="3" required></textarea></div>
+      <button class="btn btn-primary btn-sm" type="submit">{{ t('detail.add_comment') }}</button>
+    </form>
+  </section>
+
+  <section class="detail-card detail-card-wide">
+    <h3>{{ t('detail.activity') }}</h3>
+    <ul class="activity-list">
+      {% for a in activities %}
+      <li><span class="activity-time">{{ a.created_at.strftime(date_format) }}</span> <strong>{{ a.action }}</strong> <span class="page-sub">{{ a.detail }}</span></li>
+      {% else %}
+      <li class="page-sub">{{ t('detail.no_activity') }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

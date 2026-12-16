@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block title %}{{ t('ai.chat.title') }}{% endblock %}
+{% block breadcrumb %}
+<span class="crumb-sep">/</span><span class="crumb current">{{ t('ai.chat.title') }}</span>
+{% endblock %}
+{% block content %}
+<section class="ai-chat-page">
+  <div class="ai-chat-header">
+    <div class="ai-chat-badge">✦</div>
+    <div>
+      <h1>{{ t('ai.chat.title') }}</h1>
+      <p>{{ t('ai.chat.sub') }}</p>
+    </div>
+  </div>
+
+  <div class="ai-chat-card">
+    <div class="ai-chat-messages" id="chatMessages" aria-live="polite"></div>
+
+    <div class="ai-chat-quick" id="chatQuick">
+      <button type="button" class="chip" data-msg="{{ t('ai.chip.summary') }}">{{ t('ai.chip.summary') }}</button>
+      <button type="button" class="chip" data-msg="{{ t('ai.chip.next') }}">{{ t('ai.chip.next') }}</button>
+      <button type="button" class="chip" data-msg="{{ t('ai.chip.pending') }}">{{ t('ai.chip.pending') }}</button>
+      <button type="button" class="chip" data-msg="{{ t('ai.chip.overdue') }}">{{ t('ai.chip.overdue') }}</button>
+      <button type="button" class="chip" data-msg="{{ t('ai.chip.help') }}">{{ t('ai.chip.help') }}</button>
+    </div>
+
+    <form class="ai-chat-form" id="chatForm">
+      <input type="text" id="chatInput" name="message" maxlength="500" autocomplete="off"
+             placeholder="{{ t('ai.chat.placeholder') }}" aria-label="{{ t('ai.chat.placeholder') }}" required>
+      <button type="submit" class="btn btn-primary" id="chatSend">{{ t('ai.chat.send') }}</button>
+    </form>
+  </div>
+
+  <p class="ai-chat-note">{{ t('ai.chat.note') }}</p>
+</section>
+
+<script>
+(function () {
+  var form = document.getElementById('chatForm');
+  var input = document.getElementById('chatInput');
+  var sendBtn = document.getElementById('chatSend');
+  var box = document.getElementById('chatMessages');
+  var quick = document.getElementById('chatQuick');
+  var storeKey = 'ai_chat_history';
+  var messages = [];
+  var busy = false;
+
+  var labels = {
+    welcome: {{ t('ai.chat.welcome')|tojson }},
+    error: {{ t('ai.chat.error')|tojson }},
+    thinking: {{ t('ai.chat.thinking')|tojson }},
+    suggestion: {{ t('ai.chat.suggestion')|tojson }},
+    useForm: {{ t('ai.chat.use_form')|tojson }},
+    priority: {{ t('form.label_priority')|tojson }},
+    due: {{ t('form.label_due')|tojson }},
+    tags: {{ t('form.label_tags')|tojson }},
+    prio: {
+      baixa: {{ t('prio.low')|tojson }},
+      media: {{ t('prio.medium')|tojson }},
+      alta: {{ t('prio.high')|tojson }}
+    }
+  };
+  var createUrl = {{ url_for('create')|tojson }};
+  var endpoint = {{ url_for('api_ai_chat')|tojson }};
+
+  try { messages = JSON.parse(localStorage.getItem(storeKey) || '[]') || []; } catch (e) { messages = []; }
+  if (!messages.length) messages.push({role: 'assistant', text: labels.welcome});
+
+  function save() {
+    try { localStorage.setItem(storeKey, JSON.stringify(messages.slice(-40))); } catch (e) {}
+  }
+
+  function bubble(text) {
+    var el = document.createElement('div');
+    el.className = 'chat-bubble-text';
+    String(text || '').split('\n').forEach(function (line, i) {
+      if (i) el.appendChild(document.createElement('br'));
+      if (line.charAt(0) === '•' || line.charAt(0) === '-') {
+        var li = document.createElement('span');
+        li.className = 'chat-list-line';
+        li.textContent = line;
+        el.appendChild(li);
+      } else {
+        el.appendChild(document.createTextNode(line));
+      }
+    });
+    return el;
+  }
+
+  function suggestionBlock(s) {
+    if (!s) return null;
+    var wrap = document.createElement('div');
+    wrap.className = 'chat-suggestion';
+    var title = document.createElement('div');
+    title.className = 'chat-suggestion-title';
+    title.textContent = labels.suggestion;
+    wrap.appendChild(title);
+
+    var grid = document.createElement('div');
+    grid.className = 'chat-suggestion-grid';
+    [
+      [labels.priority, labels.prio[s.priority] || s.priority],
+      [labels.due, s.due_date || '—'],
+      [labels.tags, (s.tags || []).join(', ') || '—']
+    ].forEach(function (pair) {
+      var cell = document.createElement('div');
+      var k = document.createElement('span');
+      k.textContent = pair[0];
+      var v = document.createElement('strong');
+      v.textContent = pair[1];
+      cell.appendChild(k); cell.appendChild(v);
+      grid.appendChild(cell);
+    });
+    wrap.appendChild(grid);
+
+    if ((s.subtasks || []).length) {
+      var ul = document.createElement('ul');
+      ul.className = 'chat-suggestion-subs';
+      s.subtasks.forEach(function (st) {
+        var li = document.createElement('li');
+        li.textContent = st;
+        ul.appendChild(li);
+      });
+      wrap.appendChild(ul);
+    }
+
+    var params = new URLSearchParams();
+    params.set('title', s.title || (s.subtasks && s.subtasks.length ? '' : ''));
+    if (s.description) params.set('description', s.description);
+    if (s.priority) params.set('priority', s.priority);
+    if (s.due_date) params.set('due_date', s.due_date);
+    if ((s.tags || []).length) params.set('tags', s.tags.join(', '));
+    if ((s.subtasks || []).length) params.set('subtasks', s.subtasks.join('\n'));
+    var link = document.createElement('a');
+    link.className = 'chat-suggestion-link';
+    link.href = createUrl + '?' + params.toString();
+    link.textContent = labels.useForm;
+    wrap.appendChild(link);
+    return wrap;
+  }
+
+  function render() {
+    box.innerHTML = '';
+    messages.forEach(function (m) {
+      var row = document.createElement('div');
+      row.className = 'chat-row ' + (m.role === 'user' ? 'chat-row-user' : 'chat-row-ai');
+      var avatar = document.createElement('div');
+      avatar.className = 'chat-avatar';
+      avatar.textContent = m.role === 'user' ? '◎' : '✦';
+      var msg = document.createElement('div');
+      msg.className = 'chat-msg';
+      msg.appendChild(bubble(m.text));
+      if (m.role === 'assistant' && m.suggestion) {
+        var s = suggestionBlock(m.suggestion);
+        if (s) msg.appendChild(s);
+      }
+      row.appendChild(avatar);
+      row.appendChild(msg);
+      box.appendChild(row);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function addMessage(role, text, suggestion) {
+    messages.push({role: role, text: text, suggestion: suggestion || null});
+    save();
+    render();
+  }
+
+  async function send(text) {
+    text = String(text || '').trim();
+    if (!text || busy) return;
+    busy = true;
+    input.value = '';
+    input.disabled = true;
+    if (sendBtn) sendBtn.disabled = true;
+    addMessage('user', text);
+
+    var pending = document.createElement('div');
+    pending.className = 'chat-row chat-row-ai chat-typing';
+    pending.innerHTML = '<div class="chat-avatar">✦</div><div class="chat-msg"><span class="typing-dots"><i></i><i></i><i></i></span><span class="chat-typing-text">' + labels.thinking + '</span></div>';
+    box.appendChild(pending);
+    box.scrollTop = box.scrollHeight;
+
+    try {
+      var res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({message: text})
+      });
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.error || labels.error);
+      if (pending.parentNode) pending.parentNode.removeChild(pending);
+      addMessage('assistant', data.reply || labels.error, data.suggestion);
+    } catch (e) {
+      if (pending.parentNode) pending.parentNode.removeChild(pending);
+      addMessage('assistant', (e && e.message) ? e.message : labels.error);
+    } finally {
+      busy = false;
+      input.disabled = false;
+      if (sendBtn) sendBtn.disabled = false;
+      input.focus();
+    }
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    send(input.value);
+  });
+  quick.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-msg]');
+    if (btn) send(btn.getAttribute('data-msg'));
+  });
+  window.addEventListener('ai-chat:ask', function (e) { send(e.detail); });
+
+  render();
+  input.focus();
+})();
+</script>
+{% endblock %}

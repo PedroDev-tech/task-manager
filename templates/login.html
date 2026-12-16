@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ t('login.title') }}{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="login-showcase-panel">
+      <div class="login-brand"><span class="brand-mark"><img src="{{ url_for('static', filename='task-manager-logo.png') }}?v=31" alt="" aria-hidden="true"></span><span>Task Manager</span></div>
+      <h1>{{ t('login.heading') }}</h1>
+      <p class="page-sub">{{ t('login.sub') }}</p>
+      <p class="login-hint">{{ t('login.hint') }}</p>
+    </div>
+    <div class="login-form-panel">
+      <form method="POST" class="task-form login-form">
+        <div class="form-group">
+          <label for="username">{{ t('login.username') }}</label>
+          <input id="username" name="username" required autocomplete="username" placeholder="admin">
+        </div>
+        <div class="form-group">
+          <label for="password">{{ t('login.password') }}</label>
+          <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="••••••">
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%">{{ t('login.button') }}</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
