@@ -1,6 +1,6 @@
 # Task Manager
 
-Aplicação web de gerenciamento de tarefas construída com **Flask** e **Flask-SQLAlchemy**. Permite criar, editar, listar, filtrar, ordenar, concluir e excluir tarefas, com prioridade, prazo, **etiquetas (tags)**, **anexos**, **API REST JSON**, **lembretes** e **notificações por e-mail** de tarefas atrasadas — com interface em Português/Inglês e tema claro/escuro.
+Aplicação web de gerenciamento de tarefas construída com **Flask** e **Flask-SQLAlchemy**. Permite criar, editar, listar, filtrar, ordenar, concluir e excluir tarefas, com prioridade, prazo, **etiquetas (tags)**, **anexos**, **API REST JSON**, **lembretes**, **notificações por e-mail** de tarefas atrasadas e **assistente conversacional** — com interface em Português/Inglês e tema claro/escuro.
 
 ## Funcionalidades
 
@@ -21,6 +21,7 @@ Aplicação web de gerenciamento de tarefas construída com **Flask** e **Flask-
 - **Internacionalização** Português/Inglês (i18n próprio, sem dependências extras).
 - **Tema claro/escuro** e **sidebar colapsável**, com preferência salva no navegador.
 - **Acessibilidade** — skip link, foco visível, ARIA e mensagens de feedback (flash).
+- **Assistente IA conversacional** — memória da conversa, contexto das tarefas, perguntas follow-up ("e a primeira?"), criação/conclusão/exclusão de tarefas por chat e modelo externo opcional.
 - **Apresentação** do projeto em slides (reveal.js) — veja `slides.html`.
 
 ## Tecnologias
@@ -115,6 +116,11 @@ Copie `.env.example` e ajuste conforme necessário:
 | `SMTP_PASSWORD`       | —                      | Senha SMTP (opcional)                           |
 | `SMTP_USE_TLS`        | `0`                    | Ativa TLS (`1`/`0`)                              |
 | `NOTIFY_EMAIL`        | `admin@localhost`      | Destinatário das notificações e lembretes       |
+| `AI_API_KEY`          | —                      | Chave de API de modelo (OpenAI-compatible). Sem chave, o chat usa o modo local |
+| `OPENAI_API_KEY`      | —                      | Alternativa a `AI_API_KEY`                      |
+| `AI_BASE_URL`         | `https://api.openai.com/v1` | Base URL da API de chat                   |
+| `AI_MODEL`            | `gpt-4o-mini`          | Modelo usado quando a API está configurada      |
+| `AI_TIMEOUT`          | `15`                   | Timeout em segundos para chamadas ao modelo     |
 
 ## Rotas e endpoints
 
@@ -135,6 +141,7 @@ Copie `.env.example` e ajuste conforme necessário:
 | POST/GET | `/notify/overdue`       | Dispara notificação de tarefas atrasadas              |
 | GET      | `/uploads/<filename>`   | Download de um anexo                                  |
 | POST     | `/attachments/<id>/delete` | Remove um anexo                                    |
+| GET      | `/ai`                   | Página do assistente conversacional                   |
 | GET      | `/favicon.ico`          | Favicon da aplicação                                  |
 
 ### Parâmetros de consulta em `GET /tasks`
@@ -158,6 +165,9 @@ Copie `.env.example` e ajuste conforme necessário:
 | GET    | `/api/tasks/<id>`   | Retorna uma tarefa (404 se não existir)            |
 | PUT    | `/api/tasks/<id>`   | Atualiza campos de uma tarefa                      |
 | DELETE | `/api/tasks/<id>`   | Exclui a tarefa                                    |
+| POST   | `/api/ai/chat`      | Conversa com o assistente (campos `message` e `history` opcional) |
+| POST   | `/api/ai/chat/clear`| Limpa o histórico da conversa                      |
+| POST   | `/api/ai/suggest`   | Sugestão local de prioridade, prazo, tags e subtarefas |
 
 Exemplo de resposta:
 
@@ -247,6 +257,28 @@ Relação **N:1** com `Task` (remoção em cascata).
 - Com `MAIL_MODE=console` (padrão), o conteúdo é impresso no terminal — útil para desenvolvimento.
 - Com `MAIL_MODE=smtp`, o envio é feito via SMTP (com suporte opcional a TLS e autenticação).
 
+## Assistente IA
+
+A página `/ai` oferece uma conversa contínua (o histórico fica no navegador e na sessão do servidor; o botão **Limpar conversa** reinicia ambos).
+
+**Modo local (padrão, sem chave de API):**
+- Conversa com small talk, respostas variadas e acompanhamento do contexto: "minhas pendentes" → "detalhes da primeira" → "por quê?".
+- Perguntas sobre tarefas: resumo, atrasadas, prazo para hoje, busca, detalhes e sugestão do próximo passo.
+- Ações por conversa: `criar tarefa pagar boleto amanhã`, `concluir tarefa X`, `mude a prioridade para alta`, `apagar tarefa X` (excluir pede confirmação com `sim`/`não`).
+- Para assuntos fora do escopo, responde com honestidade em vez de inventar uma tarefa.
+
+**Modo com modelo externo (opcional):**
+- Defina `AI_API_KEY` (ou `OPENAI_API_KEY`); opcionalmente `AI_BASE_URL`, `AI_MODEL` e `AI_TIMEOUT`.
+- Qualquer provedor compatível com a API de chat da OpenAI funciona (OpenAI, Together, Groq, etc.).
+- O modelo recebe o resumo das tarefas e o histórico recente; se a chamada falhar, o assistente volta ao modo local automaticamente.
+- Ações sobre tarefas continuam sendo executadas localmente, com confirmação quando necessário.
+
+No serviço systemd de usuário, configure as variáveis em `~/.config/task-manager.env` e reinicie:
+
+```bash
+systemctl --user restart task-manager.service
+```
+
 ## Internacionalização
 
 - Idiomas: **Português (`pt`, padrão)** e **Inglês (`en`)**.
@@ -282,7 +314,7 @@ python3 tests.py
 python3 -m unittest
 ```
 
-Cobertura atual (**13 testes**): render da home, criação/listagem, validação de título e data, edição, toggle de status, exclusão, filtro por status, paginação, troca de idioma e CRUD da API.
+Cobertura atual (**24 testes**): render da home, criação/listagem, validação de título e data, edição, toggle de status, exclusão, filtro por status, paginação, troca de idioma, CRUD da API e conversa do assistente (small talk, contexto, criação/confirmação de tarefas, fallback e resposta via modelo externo simulado).
 
 ## Observações
 

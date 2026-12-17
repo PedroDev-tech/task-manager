@@ -7,9 +7,13 @@
 <section class="ai-chat-page">
   <div class="ai-chat-header">
     <div class="ai-chat-badge">✦</div>
-    <div>
+    <div class="ai-chat-header-text">
       <h1>{{ t('ai.chat.title') }}</h1>
       <p>{{ t('ai.chat.sub') }}</p>
+    </div>
+    <div class="ai-chat-header-actions">
+      <span class="ai-chat-mode" id="chatMode">{{ t('ai.chat.mode.local') }}</span>
+      <button type="button" class="btn btn-ghost btn-sm" id="chatClear">{{ t('ai.chat.clear') }}</button>
     </div>
   </div>
 
@@ -21,6 +25,7 @@
       <button type="button" class="chip" data-msg="{{ t('ai.chip.next') }}">{{ t('ai.chip.next') }}</button>
       <button type="button" class="chip" data-msg="{{ t('ai.chip.pending') }}">{{ t('ai.chip.pending') }}</button>
       <button type="button" class="chip" data-msg="{{ t('ai.chip.overdue') }}">{{ t('ai.chip.overdue') }}</button>
+      <button type="button" class="chip" data-msg="{{ t('ai.chip.details') }}">{{ t('ai.chip.details') }}</button>
       <button type="button" class="chip" data-msg="{{ t('ai.chip.help') }}">{{ t('ai.chip.help') }}</button>
     </div>
 
@@ -39,9 +44,11 @@
   var form = document.getElementById('chatForm');
   var input = document.getElementById('chatInput');
   var sendBtn = document.getElementById('chatSend');
+  var clearBtn = document.getElementById('chatClear');
+  var modeEl = document.getElementById('chatMode');
   var box = document.getElementById('chatMessages');
   var quick = document.getElementById('chatQuick');
-  var storeKey = 'ai_chat_history';
+  var storeKey = 'ai_chat_history_v2';
   var messages = [];
   var busy = false;
 
@@ -49,6 +56,8 @@
     welcome: {{ t('ai.chat.welcome')|tojson }},
     error: {{ t('ai.chat.error')|tojson }},
     thinking: {{ t('ai.chat.thinking')|tojson }},
+    modeLocal: {{ t('ai.chat.mode.local')|tojson }},
+    modeApi: {{ t('ai.chat.mode.api')|tojson }},
     suggestion: {{ t('ai.chat.suggestion')|tojson }},
     useForm: {{ t('ai.chat.use_form')|tojson }},
     priority: {{ t('form.label_priority')|tojson }},
@@ -62,6 +71,7 @@
   };
   var createUrl = {{ url_for('create')|tojson }};
   var endpoint = {{ url_for('api_ai_chat')|tojson }};
+  var clearEndpoint = {{ url_for('api_ai_chat_clear')|tojson }};
 
   try { messages = JSON.parse(localStorage.getItem(storeKey) || '[]') || []; } catch (e) { messages = []; }
   if (!messages.length) messages.push({role: 'assistant', text: labels.welcome});
@@ -70,19 +80,31 @@
     try { localStorage.setItem(storeKey, JSON.stringify(messages.slice(-40))); } catch (e) {}
   }
 
+  function appendInline(el, line) {
+    line.split(/(\*\*[^*]+\*\*)/g).forEach(function (part) {
+      if (/^\*\*[^*]+\*\*$/.test(part)) {
+        var strong = document.createElement('strong');
+        strong.textContent = part.slice(2, -2);
+        el.appendChild(strong);
+      } else if (part) {
+        el.appendChild(document.createTextNode(part));
+      }
+    });
+  }
+
   function bubble(text) {
     var el = document.createElement('div');
     el.className = 'chat-bubble-text';
     String(text || '').split('\n').forEach(function (line, i) {
       if (i) el.appendChild(document.createElement('br'));
-      if (line.charAt(0) === '•' || line.charAt(0) === '-') {
+      var target = el;
+      if (/^\s*[-•]\s+/.test(line)) {
         var li = document.createElement('span');
         li.className = 'chat-list-line';
-        li.textContent = line;
         el.appendChild(li);
-      } else {
-        el.appendChild(document.createTextNode(line));
+        target = li;
       }
+      appendInline(target, line);
     });
     return el;
   }
@@ -183,14 +205,18 @@
     box.scrollTop = box.scrollHeight;
 
     try {
+      var history = messages.slice(0, -1).slice(-12).map(function (m) {
+        return {role: m.role, text: String(m.text || '').slice(0, 2000)};
+      });
       var res = await fetch(endpoint, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({message: text})
+        body: JSON.stringify({message: text, history: history})
       });
       var data = await res.json();
       if (!res.ok) throw new Error(data.error || labels.error);
       if (pending.parentNode) pending.parentNode.removeChild(pending);
+      if (modeEl && data.mode) modeEl.textContent = data.mode === 'api' ? labels.modeApi : labels.modeLocal;
       addMessage('assistant', data.reply || labels.error, data.suggestion);
     } catch (e) {
       if (pending.parentNode) pending.parentNode.removeChild(pending);
@@ -210,6 +236,16 @@
   quick.addEventListener('click', function (e) {
     var btn = e.target.closest('[data-msg]');
     if (btn) send(btn.getAttribute('data-msg'));
+  });
+  if (clearBtn) clearBtn.addEventListener('click', async function () {
+    if (busy) return;
+    try {
+      await fetch(clearEndpoint, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+    } catch (e) {}
+    messages = [{role: 'assistant', text: labels.welcome}];
+    save();
+    render();
+    input.focus();
   });
   window.addEventListener('ai-chat:ask', function (e) { send(e.detail); });
 

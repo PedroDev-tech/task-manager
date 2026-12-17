@@ -3,6 +3,7 @@ from flask import Flask, render_template, request, redirect, url_for, flash, ses
 from flask_sqlalchemy import SQLAlchemy
 from i18n import LANGUAGES, DEFAULT_LANGUAGE, DATE_FORMATS, translate
 import os
+import re
 import uuid
 import csv
 import io
@@ -40,6 +41,14 @@ AUTH_REQUIRED = os.environ.get("AUTH_REQUIRED", "0").lower() not in ("0", "false
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
 API_TOKEN = os.environ.get("API_TOKEN", "")
+
+# Optional external model (OpenAI-compatible API). Without a key, the assistant
+# uses the local conversational engine.
+AI_API_KEY = os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
+AI_BASE_URL = os.environ.get("AI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+AI_MODEL = os.environ.get("AI_MODEL", "gpt-4o-mini")
+AI_TIMEOUT = int(os.environ.get("AI_TIMEOUT", "15") or 15)
+CHAT_HISTORY_LIMIT = 12
 
 
 def get_lang():
@@ -685,148 +694,536 @@ def api_ai_suggest():
     return jsonify(suggestion)
 
 
-def ai_chat_reply(message, lang="pt"):
-    """Context-aware local assistant used by the dedicated AI chat page."""
+def _normalize_chat_text(value):
+    import unicodedata
+    text = str(value or "").strip().lower()
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+
+
+def _chat_history(incoming=None):
+    """Use the browser history when it is longer than the session history."""
+    stored = session.get("ai_chat_history") or []
+    if not isinstance(stored, list):
+        stored = []
+    clean_stored = [
+        {"role": m["role"], "text": m["text"][:2000]}
+        for m in stored
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("text"), str)
+    ]
+    clean_incoming = []
+    if isinstance(incoming, list):
+        for m in incoming[:CHAT_HISTORY_LIMIT]:
+            if not isinstance(m, dict):
+                continue
+            role = m.get("role")
+            text = m.get("text", m.get("content"))
+            if role in ("user", "assistant") and isinstance(text, str) and text.strip():
+                clean_incoming.append({"role": role, "text": text.strip()[:2000]})
+    history = clean_incoming if len(clean_incoming) > len(clean_stored) else clean_stored
+    return history[-CHAT_HISTORY_LIMIT:]
+
+
+def _remember_chat(role, text):
+    history = session.get("ai_chat_history") or []
+    if not isinstance(history, list):
+        history = []
+    history.append({"role": role, "text": str(text)[:2000]})
+    session["ai_chat_history"] = history[-CHAT_HISTORY_LIMIT:]
+
+
+def _chat_context():
+    ctx = session.get("ai_chat_context")
+    return ctx if isinstance(ctx, dict) else {}
+
+
+def _set_chat_context(ctx):
+    session["ai_chat_context"] = ctx
+
+
+def _chat_stats():
+    today = date.today()
+    return {
+        "pending": Task.query.filter(Task.status != "concluida").count(),
+        "done": Task.query.filter_by(status="concluida").count(),
+        "overdue": Task.query.filter(Task.due_date < today, Task.status != "concluida").count(),
+        "due_today": Task.query.filter(Task.due_date == today, Task.status != "concluida").count(),
+    }
+
+
+def _chat_pick(options, seed):
+    return options[seed % len(options)]
+
+
+def _chat_resolve_task(phrase, ctx):
+    """Resolve a task by name, ordinal ('a segunda'), or the last listed tasks."""
+    ids = [i for i in ctx.get("last_task_ids", []) if isinstance(i, int)]
+    candidates = []
+    for task_id in ids:
+        task = db.session.get(Task, task_id)
+        if task is not None:
+            candidates.append(task)
+    if not candidates:
+        candidates = Task.query.order_by(Task.created_at.desc()).limit(12).all()
+    if not candidates:
+        return None
+
+    folded = _normalize_chat_text(phrase).strip(" .,;:!?\"'")
+    if not folded or folded in ("isso", "essa", "este", "esta", "ele", "ela", "aquele", "aquela", "this", "that", "it"):
+        return candidates[0]
+    if folded.isdigit():
+        idx = int(folded) - 1
+        return candidates[idx] if 0 <= idx < len(candidates) else None
+    for prefix, idx in (("primeir", 0), ("segund", 1), ("terceir", 2), ("quart", 3), ("ultim", -1)):
+        if prefix in folded:
+            return candidates[idx]
+    words = [w for w in re.split(r"\s+", folded) if len(w) > 2 and w not in ("tarefa", "task", "para", "pra")]
+    best, best_score = None, 0
+    for task in candidates:
+        title = _normalize_chat_text(task.title)
+        score = sum(1 for word in words if word in title)
+        if folded and (folded in title or title in folded):
+            score += 3
+        if score > best_score:
+            best, best_score = task, score
+    return best if best_score else None
+
+
+def _chat_create_task(title, lang, hint=None):
+    """Create a task from the conversation using the local suggestion engine."""
+    original = str(title or "").strip()
+    cleaned = re.sub(
+        r"[\s,:-]+(hoje|amanhã|amanha|today|tomorrow|nesta semana|na próxima semana|next week)\s*$",
+        "", original, flags=re.IGNORECASE,
+    ).strip(" .,;:!?\"'")[:200]
+    title = cleaned or original[:200]
+    if not title:
+        return None
+    sug = ai_suggest_task(hint or original, "", lang)
+    due, _ = parse_due_date(sug.get("due_date", ""))
+    task = Task(
+        title=title,
+        description=sug.get("description", ""),
+        priority=sug.get("priority", "media"),
+        status="pendente",
+        recurrence=sug.get("recurrence", "nenhuma"),
+        due_date=due,
+    )
+    db.session.add(task)
+    for tag in sug.get("tags", []):
+        task.tags.append(get_or_create_tag(tag))
+    for subtask in sug.get("subtasks", []):
+        task.subtasks.append(Subtask(title=subtask, done=False))
+    db.session.commit()
+    return {"task": task, "suggestion": sug}
+
+
+def ai_remote_reply(message, history, lang):
+    """Reply through an OpenAI-compatible chat API; None when unavailable."""
+    if not AI_API_KEY:
+        return None
+    import urllib.request
+    try:
+        tasks = Task.query.order_by(Task.created_at.desc()).limit(30).all()
+        task_context = [
+            {
+                "id": task.id,
+                "title": task.title,
+                "priority": task.priority,
+                "status": task.status,
+                "due_date": task.due_date.isoformat() if task.due_date else None,
+                "tags": [tag.name for tag in task.tags],
+                "overdue": task.is_overdue,
+            }
+            for task in tasks
+        ]
+        task_json = json.dumps(task_context, ensure_ascii=False)
+        if lang == "pt":
+            system = (
+                "Você é o assistente conversacional do aplicativo Task Manager. "
+                "Responda sempre em Português do Brasil, de forma natural, simpática e objetiva (no máximo 3 parágrafos curtos). "
+                "Use o contexto de tarefas abaixo para responder perguntas sobre elas. "
+                "Para criar, editar ou excluir tarefas, confirme a intenção em linguagem natural ou indique os botões do app. "
+                "Use '-' para listas e **negrito** com moderação. "
+                f"Hoje é {date.today().isoformat()}.\nTarefas: {task_json}"
+            )
+        else:
+            system = (
+                "You are the conversational assistant of the Task Manager app. "
+                "Always reply in English, naturally, friendly and concisely (at most 3 short paragraphs). "
+                "Use the task context below to answer questions about them. "
+                "For creating, editing or deleting tasks, ask for confirmation or point to the app buttons. "
+                "Use '-' for lists and **bold** sparingly. "
+                f"Today is {date.today().isoformat()}.\nTasks: {task_json}"
+            )
+        messages = [{"role": "system", "content": system}]
+        messages += [{"role": m["role"], "content": m["text"]} for m in history[-10:]]
+        messages.append({"role": "user", "content": message})
+        payload = json.dumps({"model": AI_MODEL, "messages": messages, "temperature": 0.7}).encode("utf-8")
+        req = urllib.request.Request(
+            f"{AI_BASE_URL}/chat/completions",
+            data=payload,
+            headers={"Authorization": f"Bearer {AI_API_KEY}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=AI_TIMEOUT) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        return (data["choices"][0]["message"]["content"] or "").strip() or None
+    except Exception:
+        return None
+
+
+def ai_chat_reply(message, lang="pt", history=None):
+    """Context-aware conversation: natural chat, task actions and optional model replies."""
     import re
     pt = lang == "pt"
-    raw = (message or "").strip()
-    text = raw.lower()
-    today = date.today()
+    raw = str(message or "").strip()
+    folded = _normalize_chat_text(raw)
+    past = _chat_history(history)
+    ctx = _chat_context()
+    stats = _chat_stats()
+    seed = sum(ord(ch) for ch in raw) + len(past)
+    question = raw.endswith("?") or folded.startswith(("como ", "como faco", "posso ", "poderia ", "o que e ", "what is ", "how do "))
+    negated = bool(re.match(r"^(nao|dont|don t|never)\b", folded))
 
-    # Intent: create a task straight from the conversation.
-    m = re.search(r"(?:criar|crie|nova|adicionar|adicione|add)\s+(?:uma\s+)?(?:nova\s+)?tarefa\s*[:\-]?\s*(.+)", raw, re.IGNORECASE)
-    if m:
-        title = m.group(1).strip().rstrip(".!?")
-        if title:
-            sug = ai_suggest_task(title, "", lang)
-            due, _ = parse_due_date(sug.get("due_date", ""))
-            task = Task(
-                title=title[:200],
-                description=sug.get("description", ""),
-                priority=sug.get("priority", "media"),
-                status="pendente",
-                recurrence=sug.get("recurrence", "nenhuma"),
-                due_date=due,
-            )
-            db.session.add(task)
-            for tag in sug.get("tags", []):
-                task.tags.append(get_or_create_tag(tag))
-            for st in sug.get("subtasks", []):
-                task.subtasks.append(Subtask(title=st, done=False))
-            db.session.commit()
-            prio = {"alta": t("prio.high"), "media": t("prio.medium"), "baixa": t("prio.low")}.get(task.priority, task.priority)
+    def result(text, extra=None):
+        out = {"reply": text, "stats": stats}
+        if extra:
+            out.update(extra)
+        return out
+
+    yes = bool(re.match(r"^(sim|s|ok|pode|claro|com certeza|confirmo|faz|cria|yes|y|go|vai)\b", folded))
+    no = bool(re.match(r"^(nao|n|cancela|cancelar|esquece|deixa|no)\b", folded))
+
+    # Pending confirmation: delete a task.
+    if ctx.get("pending_delete") is not None:
+        task_id = ctx.pop("pending_delete")
+        task = db.session.get(Task, task_id)
+        if yes:
+            if task:
+                title = task.title
+                db.session.delete(task)
+                db.session.commit()
+                _set_chat_context(ctx)
+                return result(f'Pronto, excluí a tarefa "{title}".' if pt else f'Done, I deleted the task "{title}".', {"action": "delete"})
+            _set_chat_context(ctx)
+            return result("Essa tarefa não existe mais." if pt else "That task no longer exists.")
+        if no:
+            _set_chat_context(ctx)
+            return result("Tudo bem, não excluí nada." if pt else "Alright, I didn't delete anything.")
+        ctx["pending_delete"] = task_id
+        _set_chat_context(ctx)
+        return result("Quer que eu exclua essa tarefa? Responda **sim** ou **não**." if pt else "Should I delete that task? Reply **yes** or **no**.", {"awaiting": "delete"})
+
+    # Pending confirmation: finish a task whose title was missing.
+    if "pending_create" in ctx:
+        pending_title = ctx.pop("pending_create")
+        if no:
+            _set_chat_context(ctx)
+            return result("Tudo bem, não criei nenhuma tarefa." if pt else "Alright, I didn't create a task.")
+        if pending_title and yes:
+            created = _chat_create_task(pending_title, lang)
+            _set_chat_context(ctx)
+            if created:
+                ctx["last_task_ids"] = [created["task"].id]
+                _set_chat_context(ctx)
+                return result(
+                    f'Criei a tarefa "{created["task"].title}".' if pt else f'Created the task "{created["task"].title}".',
+                    {"suggestion": created["suggestion"], "created_task_id": created["task"].id, "action": "create"},
+                )
+        elif not pending_title and not question:
+            created = _chat_create_task(raw, lang)
+            _set_chat_context(ctx)
+            if created:
+                ctx["last_task_ids"] = [created["task"].id]
+                _set_chat_context(ctx)
+                return result(
+                    f'Criei a tarefa "{created["task"].title}".' if pt else f'Created the task "{created["task"].title}".',
+                    {"suggestion": created["suggestion"], "created_task_id": created["task"].id, "action": "create"},
+                )
+        else:
+            _set_chat_context(ctx)
+
+    # Create a task straight from the conversation.
+    create_match = None
+    if not question and not negated:
+        create_match = re.search(
+            r"\b(crie|criar|cria|adicione|adicionar|adiciona|add|nova tarefa|new task)\b[\s:;-]*"
+            r"(?:(?:uma|um|a|an)\s+)?(?:(?:nova|new)\s+)?(?:tarefa|task)?[\s:;-]*"
+            r"(?:(?:de|para|pra|sobre|about)\s+)?(.+)",
+            raw, re.IGNORECASE,
+        )
+    if create_match or (not question and not negated and re.fullmatch(r"(crie|criar|cria|adicione|adicionar|adiciona|add|nova tarefa|new task)", folded)):
+        title = create_match.group(2).strip() if create_match else ""
+        if _normalize_chat_text(title) in ("tarefa", "task", "uma tarefa", "a task", "nova tarefa", "new task"):
+            title = ""
+        if not title:
+            ctx["pending_create"] = ""
+            _set_chat_context(ctx)
+            return result("Claro! Qual é o título da tarefa?" if pt else "Sure! What's the task title?", {"awaiting": "task_title"})
+        created = _chat_create_task(title, lang)
+        if created:
+            task = created["task"]
+            ctx["last_task_ids"] = [task.id]
+            _set_chat_context(ctx)
+            prio = {"alta": "alta", "media": "média", "baixa": "baixa"}.get(task.priority, task.priority)
             if pt:
                 reply = (f'Criei a tarefa "{task.title}" com prioridade {prio}. '
-                         f'Adicionei {len(sug.get("tags", []))} tag(s) e {len(sug.get("subtasks", []))} subtarefa(s) sugeridas.')
+                         f'Adicionei {len(created["suggestion"].get("tags", []))} tag(s) e '
+                         f'{len(created["suggestion"].get("subtasks", []))} subtarefa(s) sugeridas.')
             else:
                 reply = (f'Created task "{task.title}" with {prio} priority. '
-                         f'Added {len(sug.get("tags", []))} tags and {len(sug.get("subtasks", []))} suggested subtasks.')
-            return {"reply": reply, "suggestion": sug, "created_task_id": task.id}
+                         f'Added {len(created["suggestion"].get("tags", []))} tags and '
+                         f'{len(created["suggestion"].get("subtasks", []))} suggested subtasks.')
+            return result(reply, {"suggestion": created["suggestion"], "created_task_id": task.id, "action": "create"})
 
-    pending = Task.query.filter(Task.status != "concluida").count()
-    done = Task.query.filter_by(status="concluida").count()
-    overdue = Task.query.filter(Task.due_date < today, Task.status != "concluida").count()
-    due_today = Task.query.filter(Task.due_date == today, Task.status != "concluida").count()
+    # Delete asks for confirmation before changing data.
+    if not question and not negated and re.search(r"\b(apagar|apaga|excluir|exclui|remover|remove|delete|deleta)\b", folded) and "tag" not in folded and "etiqueta" not in folded:
+        m = re.search(r"(?:apagar|apaga|excluir|exclui|remover|remove|delete|deleta)\s+(?:a\s+)?(?:tarefa\s+)?(.+)", raw, re.IGNORECASE)
+        task = _chat_resolve_task(m.group(1) if m else "", ctx)
+        if task:
+            ctx["pending_delete"] = task.id
+            ctx["last_task_ids"] = [task.id]
+            _set_chat_context(ctx)
+            return result(
+                f'Você quer que eu exclua "{task.title}"? Responda **sim** ou **não**.' if pt else f'Should I delete "{task.title}"? Reply **yes** or **no**.',
+                {"awaiting": "delete"},
+            )
+        return result("Não encontrei essa tarefa. Quer ver suas pendentes?" if pt else "I couldn't find that task. Want to see your pending tasks?")
 
-    if any(k in text for k in ["olá", "ola", "oi", "hello", "hi", "bom dia", "boa tarde", "boa noite", "hey"]):
-        reply = ("Olá! Sou o assistente do Task Manager. Posso mostrar um resumo, listar tarefas pendentes, "
-                 "sugerir por onde começar e até criar tarefas. Como posso ajudar?") if pt else (
-                 "Hi! I'm the Task Manager assistant. I can show a summary, list pending tasks, "
-                 "suggest what to work on and even create tasks. How can I help?")
-        return {"reply": reply, "stats": {"pending": pending, "done": done, "overdue": overdue}}
+    # Complete a task.
+    if (not question and not negated and re.search(r"\b(concluir|conclua|finalizar|finalize|done|complete|completar)\b", folded)
+            and not re.search(r"\b(quant|concluidas|completed)\b", folded)):
+        m = re.search(r"(?:concluir|conclua|finalizar|finalize|done|complete|completar)\s+(?:a\s+)?(?:tarefa\s+)?(.+)", raw, re.IGNORECASE)
+        task = _chat_resolve_task(m.group(1) if m else "", ctx)
+        if task:
+            task.status = "concluida"
+            task.updated_at = datetime.now()
+            db.session.commit()
+            ctx["last_task_ids"] = [task.id]
+            _set_chat_context(ctx)
+            return result(f'Marquei "{task.title}" como concluída. Bom trabalho!' if pt else f'Marked "{task.title}" as done. Nice work!', {"action": "complete"})
+        return result("Não encontrei essa tarefa. Quer ver suas pendentes?" if pt else "I couldn't find that task. Want to see your pending tasks?")
 
-    if any(k in text for k in ["ajuda", "help", "o que você", "o que voce", "como funciona", "comandos", "options"]):
+    # Change priority of a task.
+    prio_match = re.search(r"\b(alta|media|baixa|high|medium|low)\b", folded)
+    if not question and prio_match and re.search(r"\b(prioridade|prioriza|muda|altera|coloca|marca|set)\b", folded):
+        phrase = re.sub(r"\b(alta|media|baixa|high|medium|low|prioridade|para|como|de|muda|altera|marca|coloca)\b", " ", raw, flags=re.IGNORECASE)
+        task = _chat_resolve_task(phrase, ctx)
+        if task:
+            value = {"high": "alta", "medium": "media", "low": "baixa"}.get(prio_match.group(1), prio_match.group(1))
+            task.priority = value if value in VALID_PRIORITIES else "media"
+            task.updated_at = datetime.now()
+            db.session.commit()
+            ctx["last_task_ids"] = [task.id]
+            _set_chat_context(ctx)
+            return result(f'Prioridade de "{task.title}" alterada para {task.priority}.' if pt else f'Priority of "{task.title}" set to {task.priority}.', {"action": "update"})
+
+    # Overview and counters.
+    if any(k in folded for k in ("resumo", "visao geral", "overview", "como estou", "balanco", "relatorio", "status", "quantas tarefas", "quantos", "progresso", "andamento")):
+        if pt:
+            reply = (f"Você tem {stats['pending']} tarefa(s) pendente(s) e {stats['done']} concluída(s). "
+                     f"{stats['overdue']} estão atrasadas e {stats['due_today']} vencem hoje. "
+                     + ("Quer que eu sugira por onde começar?" if stats["pending"] else "Tudo em dia!"))
+        else:
+            reply = (f"You have {stats['pending']} pending task(s) and {stats['done']} completed. "
+                     f"{stats['overdue']} are overdue and {stats['due_today']} are due today. "
+                     + ("Want me to suggest where to start?" if stats["pending"] else "All caught up!"))
+        return result(reply)
+
+    # Overdue and due today.
+    if "atrasad" in folded or "overdue" in folded:
+        tasks = Task.query.filter(Task.due_date < date.today(), Task.status != "concluida").order_by(Task.due_date).limit(8).all()
+        ctx["last_task_ids"] = [task.id for task in tasks]
+        _set_chat_context(ctx)
+        if not tasks:
+            return result("Nenhuma tarefa atrasada. Ótimo!" if pt else "No overdue tasks. Nice work!")
+        head = "Tarefas atrasadas:" if pt else "Overdue tasks:"
+        lines = [f"- {x.title} ({x.due_date.strftime('%d/%m')})" for x in tasks]
+        return result(head + "\n" + "\n".join(lines))
+
+    if "hoje" in folded or "today" in folded:
+        tasks = Task.query.filter(Task.due_date == date.today(), Task.status != "concluida").all()
+        ctx["last_task_ids"] = [task.id for task in tasks]
+        _set_chat_context(ctx)
+        if not tasks:
+            return result("Nenhuma tarefa com prazo para hoje." if pt else "No tasks due today.")
+        head = "Com prazo para hoje:" if pt else "Due today:"
+        return result(head + "\n" + "\n".join(f"- {x.title}" for x in tasks[:8]))
+
+    # What to do next.
+    if any(k in folded for k in ("o que faco", "por onde", "qual tarefa", "proxima", "sugira", "sugestao", "comecar", "prioridade", "foco", "next", "what should", "recommend")):
+        candidates = Task.query.filter(Task.status != "concluida").all()
+        candidates.sort(key=lambda x: x.urgency_score, reverse=True)
+        if not candidates:
+            return result("Não há tarefas pendentes no momento." if pt else "There are no pending tasks right now.")
+        nxt = candidates[0]
+        ctx["last_task_ids"] = [nxt.id]
+        _set_chat_context(ctx)
+        why = []
+        if nxt.is_overdue:
+            why.append("atrasada" if pt else "overdue")
+        if nxt.priority == "alta":
+            why.append("prioridade alta" if pt else "high priority")
+        if nxt.due_date:
+            why.append(f"prazo {nxt.due_date.strftime('%d/%m')}" if pt else f"due {nxt.due_date.strftime('%m/%d')}")
+        reason = (" por ser " + ", ".join(why)) if why else ""
+        reply = (f"Comece por \"{nxt.title}\"{reason}. " if pt else f"Start with \"{nxt.title}\"{reason}. ")
+        reply += (f"Restam {stats['pending']} tarefa(s) pendente(s)." if pt else f"{stats['pending']} pending task(s) remain.")
+        return result(reply)
+
+    # Explaining a previous suggestion keeps the conversation flowing.
+    if folded.startswith(("por que", "pq ", "why")) and ctx.get("last_task_ids"):
+        task = db.session.get(Task, ctx["last_task_ids"][0])
+        if task:
+            if pt:
+                detail = f'"{task.title}" tem prioridade {task.priority}'
+                detail += f" e prazo {task.due_date.strftime('%d/%m')}" if task.due_date else " e nenhum prazo definido"
+                return result(detail + ". É a opção mais urgente agora.")
+            detail = f'"{task.title}" has {task.priority} priority'
+            detail += f" and is due on {task.due_date.strftime('%m/%d')}" if task.due_date else " and has no due date"
+            return result(detail + ". That's why I picked it.")
+
+    # Details about a task mentioned before.
+    if any(k in folded for k in ("detalhe", "conte mais", "fala mais", "sobre isso", "sobre ela", "tell me more", "details", "e a primeira", "e a segunda")):
+        task = _chat_resolve_task(raw, ctx)
+        if task:
+            progress = task.subtask_progress
+            if pt:
+                reply = (f'**{task.title}**\n- Status: {task.status}\n- Prioridade: {task.priority}\n'
+                         f'- Prazo: {task.due_date.strftime("%d/%m/%Y") if task.due_date else "sem prazo"}\n'
+                         f'- Tags: {", ".join(tag.name for tag in task.tags) or "nenhuma"}\n'
+                         f'- Subtarefas: {progress["done"]}/{progress["total"]}')
+            else:
+                reply = (f'**{task.title}**\n- Status: {task.status}\n- Priority: {task.priority}\n'
+                         f'- Due: {task.due_date.strftime("%Y-%m-%d") if task.due_date else "no due date"}\n'
+                         f'- Tags: {", ".join(tag.name for tag in task.tags) or "none"}\n'
+                         f'- Subtasks: {progress["done"]}/{progress["total"]}')
+            ctx["last_task_ids"] = [task.id]
+            _set_chat_context(ctx)
+            return result(reply)
+
+    # Search.
+    if re.search(r"\b(busca|buscar|procura|procurar|search)\b", folded):
+        term = re.sub(r".*(?:buscar|busca|procura|procurar|search|por)\s+", "", raw, flags=re.IGNORECASE).strip()
+        if term:
+            like = f"%{term}%"
+            tasks = Task.query.filter(db.or_(Task.title.ilike(like), Task.description.ilike(like))).limit(8).all()
+            ctx["last_task_ids"] = [task.id for task in tasks]
+            _set_chat_context(ctx)
+            if not tasks:
+                return result(f'Não encontrei tarefas com "{term}".' if pt else f'No tasks found for "{term}".')
+            return result(("Resultados:" if pt else "Results:") + "\n" + "\n".join(f"- {x.title}" for x in tasks))
+
+    # Pending list.
+    if any(k in folded for k in ("pendente", "listar", "minhas tarefas", "o que tenho", "my tasks", "list tasks", "tarefas", "quais tarefas", "tudo que tenho")):
+        tasks = Task.query.filter(Task.status != "concluida").all()
+        tasks.sort(key=lambda x: x.urgency_score, reverse=True)
+        ctx["last_task_ids"] = [task.id for task in tasks[:8]]
+        _set_chat_context(ctx)
+        if not tasks:
+            return result("Nenhuma tarefa pendente. Você está em dia!" if pt else "No pending tasks. You're all caught up!")
+        head = "Tarefas pendentes (mais urgentes primeiro):" if pt else "Pending tasks (most urgent first):"
+        return result(head + "\n" + "\n".join(f"- {x.title}" for x in tasks[:8]))
+
+    if any(k in folded for k in ("concluidas", "finalizadas", "done", "completed", "completed tasks")):
+        return result(f"Você já concluiu {stats['done']} tarefa(s)." if pt else f"You've completed {stats['done']} task(s).")
+
+    # Small talk and help.
+    if any(k in folded for k in ("oi", "ola", "hello", "hi", "hey", "bom dia", "boa tarde", "boa noite", "e ai")):
+        greeting = _chat_pick(
+            ["Olá! Como posso te ajudar hoje?", "Oi! Estou por aqui para cuidar das suas tarefas.", "Olá de novo! O que vemos hoje?"],
+            seed,
+        ) if pt else _chat_pick(
+            ["Hi! How can I help today?", "Hey! I'm here to help with your tasks.", "Hi again! What's on your mind?"],
+            seed,
+        )
+        return result(greeting + (" Posso dar um resumo, sugerir o próximo passo ou criar tarefas." if pt else " I can summarize, suggest a next step or create tasks."))
+
+    if any(k in folded for k in ("como vai", "como esta", "tudo bem", "how are you", "como vamos")):
+        return result(_chat_pick(
+            ["Tou bem! Aqui organizando suas tarefas. E você?", "Tudo ótimo por aqui! Pronto para ajudar.", "Bem, obrigado por perguntar! E aí, tudo bem?"],
+            seed,
+        ) if pt else _chat_pick(
+            ["I'm doing well! Keeping track of your tasks. How about you?", "Great, thanks for asking! Ready to help.", "All good here! What can I do for you?"],
+            seed,
+        ))
+
+    if any(k in folded for k in ("obrigad", "valeu", "thanks", "thank you", "agrade")):
+        return result(_chat_pick(
+            ["De nada! Se precisar, é só chamar.", "Por nada! Estou à disposição.", "Imagina! Qualquer coisa, me avise."],
+            seed,
+        ) if pt else _chat_pick(
+            ["You're welcome! Just ask if you need anything else.", "Happy to help!", "Anytime!"],
+            seed,
+        ))
+
+    if any(k in folded for k in ("ate mais", "tchau", "bye", "goodbye", "flw")):
+        return result("Até mais! Volte quando precisar." if pt else "Goodbye! Come back anytime.")
+
+    if any(k in folded for k in ("ajuda", "help", "o que voce", "o que faz", "como funciona", "comandos", "options")):
         if pt:
             reply = ("Posso ajudar com:\n"
                      "• Resumo das tarefas (\"como estou?\")\n"
                      "• Lista de pendentes (\"o que tenho que fazer?\")\n"
                      "• Prioridade do momento (\"o que faço agora?\")\n"
-                     "• Tarefas atrasadas ou com prazo hoje\n"
-                     "• Criar tarefa (\"criar tarefa pagar boleto amanhã\")")
+                     "• Detalhes e busca de tarefas\n"
+                     "• Criar, concluir ou excluir tarefas por conversa")
         else:
             reply = ("I can help with:\n"
                      "• Task summary (\"how am I doing?\")\n"
                      "• Pending list (\"what do I have to do?\")\n"
                      "• What to focus on now (\"what should I do next?\")\n"
-                     "• Overdue tasks or tasks due today\n"
-                     "• Creating tasks (\"create task pay invoice tomorrow\")")
-        return {"reply": reply}
+                     "• Task details and search\n"
+                     "• Creating, completing or deleting tasks by chat")
+        return result(reply)
 
-    if any(k in text for k in ["resumo", "status", "quantas tarefas", "quantos", "visão geral", "visao geral", "overview", "como estou", "balanço", "balanco", "relatório", "relatorio"]):
+    if any(k in folded for k in ("quem e voce", "seu nome", "voce e humano", "are you human", "what is your name", "who are you")):
+        return result(
+            "Sou o assistente virtual do Task Manager. Não sou humano, mas sei bastante sobre suas tarefas!" if pt else "I'm the Task Manager virtual assistant. Not human, but I know a lot about your tasks!"
+        )
+
+    if "que horas" in folded or "what time" in folded:
+        return result(f"Agora são {datetime.now().strftime('%H:%M')}." if pt else f"It's {datetime.now().strftime('%H:%M')} now.")
+    if "que dia" in folded or "qual a data" in folded or "what date" in folded:
+        return result(f"Hoje é {date.today().strftime('%d/%m/%Y')}." if pt else f"Today is {date.today().isoformat()}.")
+
+    if any(k in folded for k in ("piada", "joke")):
+        return result(_chat_pick(
+            ["Por que o livro foi ao psicólogo? Tinha muitos problemas de capa.", "O que o café disse para a tarefa? Vamos, você está atrasada!"],
+            seed,
+        ) if pt else ["Why did the task go to therapy? It had too many unresolved issues.", "I'd tell you a joke about deadlines, but it's too late."][seed % 2])
+
+    if folded in ("ok", "okay", "beleza", "blz", "entendi", "certo", "combino", "sure", "got it", "all right"):
+        return result("Combinado! Quer que eu faça algo com essas tarefas?" if pt else "Got it! Want me to do something with those tasks?")
+
+    # Open-ended conversation: use the configured model when available.
+    remote = ai_remote_reply(raw, past, lang)
+    if remote:
+        return result(remote, {"mode": "api"})
+
+    # Without a model, only treat task-like sentences as task ideas.
+    task_like = bool(re.match(
+        r"^(preciso|tenho que|lembrar|lembre|estudar|pagar|comprar|ligar|enviar|escrever|revisar|organizar|planejar|agendar|call|email|buy|pay|study|review|send|schedule)\b",
+        folded,
+    ))
+    if task_like:
+        sug = ai_suggest_task(raw, "", lang)
         if pt:
-            reply = (f"Você tem {pending} tarefa(s) pendente(s) e {done} concluída(s). "
-                     f"{overdue} estão atrasadas e {due_today} vencem hoje. "
-                     + ("Quer que eu sugira por onde começar?" if pending else "Tudo em dia!"))
+            reply = (f'Posso transformar "{raw}" em uma tarefa. Sugiro prioridade '
+                     f'{ {"baixa": "baixa", "media": "média", "alta": "alta"}.get(sug["priority"], sug["priority"]) }, '
+                     f'tags {", ".join(sug["tags"])} e {len(sug["subtasks"])} subtarefas. '
+                     f'Diga "criar tarefa {raw}" para eu criar.')
         else:
-            reply = (f"You have {pending} pending task(s) and {done} completed. "
-                     f"{overdue} are overdue and {due_today} are due today. "
-                     + ("Want me to suggest where to start?" if pending else "All caught up!"))
-        return {"reply": reply, "stats": {"pending": pending, "done": done, "overdue": overdue, "due_today": due_today}}
+            reply = (f'I can turn "{raw}" into a task. I suggest {sug["priority"]} priority, '
+                     f'tags {", ".join(sug["tags"])} and {len(sug["subtasks"])} subtasks. '
+                     f'Say "create task {raw}" to add it.')
+        return result(reply, {"suggestion": sug})
 
-    if "atrasad" in text or "overdue" in text:
-        tasks = Task.query.filter(Task.due_date < today, Task.status != "concluida").order_by(Task.due_date).limit(8).all()
-        if not tasks:
-            reply = "Nenhuma tarefa atrasada. Ótimo!" if pt else "No overdue tasks. Nice work!"
-        else:
-            lines = [f"- {x.title} ({x.due_date.strftime('%d/%m')})" for x in tasks]
-            head = "Tarefas atrasadas:" if pt else "Overdue tasks:"
-            reply = head + "\n" + "\n".join(lines)
-        return {"reply": reply, "stats": {"overdue": overdue}}
-
-    if "hoje" in text or "today" in text:
-        tasks = Task.query.filter(Task.due_date == today, Task.status != "concluida").all()
-        if not tasks:
-            reply = "Nenhuma tarefa com prazo para hoje." if pt else "No tasks due today."
-        else:
-            head = "Com prazo para hoje:" if pt else "Due today:"
-            reply = head + "\n" + "\n".join(f"- {x.title}" for x in tasks[:8])
-        return {"reply": reply, "stats": {"due_today": due_today}}
-
-    if any(k in text for k in ["o que faço", "o que faco", "por onde", "qual tarefa", "próxima", "proxima", "sugira", "sugestão", "sugestao", "começar", "comecar", "prioridade", "foco", "next", "what should", "recommend"]):
-        candidates = [x for x in Task.query.filter(Task.status != "concluida").all()]
-        candidates.sort(key=lambda x: x.urgency_score, reverse=True)
-        if not candidates:
-            reply = "Não há tarefas pendentes no momento." if pt else "There are no pending tasks right now."
-        else:
-            nxt = candidates[0]
-            why = []
-            if nxt.is_overdue:
-                why.append("atrasada" if pt else "overdue")
-            if nxt.priority == "alta":
-                why.append("prioridade alta" if pt else "high priority")
-            if nxt.due_date:
-                why.append(f"prazo {nxt.due_date.strftime('%d/%m')}" if pt else f"due {nxt.due_date.strftime('%m/%d')}")
-            reason = (" por ser " + ", ".join(why)) if why else ""
-            reply = ((f"Comece por \"{nxt.title}\"{reason}. ") if pt else (f"Start with \"{nxt.title}\"{reason}. "))
-            reply += (f"Restam {pending} tarefa(s) pendente(s)." if pt else f"{pending} pending task(s) remain.")
-        return {"reply": reply, "stats": {"pending": pending}}
-
-    if any(k in text for k in ["conclu", "done", "complet", "finaliz"]):
-        reply = (f"Você já concluiu {done} tarefa(s)." if pt else f"You've completed {done} task(s).")
-        return {"reply": reply, "stats": {"done": done}}
-
-    if any(k in text for k in ["pendente", "listar", "minhas tarefas", "o que tenho", "my tasks", "list tasks", "tarefas"]):
-        tasks = [x for x in Task.query.filter(Task.status != "concluida").all()]
-        tasks.sort(key=lambda x: x.urgency_score, reverse=True)
-        if not tasks:
-            reply = "Nenhuma tarefa pendente. Você está em dia!" if pt else "No pending tasks. You're all caught up!"
-        else:
-            head = "Tarefas pendentes (mais urgentes primeiro):" if pt else "Pending tasks (most urgent first):"
-            reply = head + "\n" + "\n".join(f"- {x.title}" for x in tasks[:8])
-        return {"reply": reply, "stats": {"pending": pending}}
-
-    # Fallback: treat the message as a possible task idea and offer a suggestion.
-    sug = ai_suggest_task(raw, "", lang)
-    if pt:
-        reply = (f'Posso transformar "{raw}" em uma tarefa. Sugiro prioridade '
-                 f'{ {"baixa":"baixa","media":"média","alta":"alta"}.get(sug["priority"], sug["priority"]) }, '
-                 f'tags {", ".join(sug["tags"])} e {len(sug["subtasks"])} subtarefas. '
-                 f'Diga "criar tarefa {raw}" para eu criar, ou abra o formulário para revisar.')
-    else:
-        reply = (f'I can turn "{raw}" into a task. I suggest {sug["priority"]} priority, '
-                 f'tags {", ".join(sug["tags"])} and {len(sug["subtasks"])} subtasks. '
-                 f'Say "create task {raw}" to add it, or open the form to review.')
-    return {"reply": reply, "suggestion": sug, "stats": {"pending": pending}}
+    return result(
+        "Ainda não sei responder isso sem ajuda de um modelo externo. Posso falar sobre suas tarefas, dar um resumo, sugerir o próximo passo ou criar tarefas."
+        if pt else
+        "I can't answer that without an external model. I can talk about your tasks, give a summary, suggest a next step or create tasks."
+    )
 
 
 @app.route("/ai")
@@ -842,7 +1239,19 @@ def api_ai_chat():
     message = (data.get("message") or "").strip()
     if not message:
         return jsonify({"error": t("ai.chat.empty")}), 400
-    return jsonify(ai_chat_reply(message, get_lang()))
+    answer = ai_chat_reply(message, get_lang(), history=data.get("history"))
+    _remember_chat("user", message)
+    _remember_chat("assistant", answer.get("reply", ""))
+    answer.setdefault("mode", "api" if AI_API_KEY else "local")
+    return jsonify(answer)
+
+
+@app.route("/api/ai/chat/clear", methods=["POST"])
+@login_required
+def api_ai_chat_clear():
+    session.pop("ai_chat_history", None)
+    session.pop("ai_chat_context", None)
+    return jsonify({"ok": True})
 
 
 def save_task_from_form(task, form, files=None, creating=False):

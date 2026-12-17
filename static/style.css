@@ -3666,6 +3666,14 @@ body {
 }
 .ai-chat-header h1 { margin:0; font-size:1.5rem; letter-spacing:-.02em; }
 .ai-chat-header p { margin:.25rem 0 0; color:var(--text-muted); font-size:.9rem; line-height:1.5; }
+.ai-chat-header-text { flex:1; min-width:0; }
+.ai-chat-header-actions { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; justify-content:flex-end; }
+.ai-chat-mode {
+  font-size:.7rem; text-transform:uppercase; letter-spacing:.06em;
+  padding:.3rem .6rem; border-radius:999px;
+  border:1px solid var(--border-soft); color:var(--text-muted); background:var(--surface);
+  white-space:nowrap;
+}
 
 .ai-chat-card {
   background: var(--gradient-surface);
@@ -3749,4 +3757,5 @@ body {
   .chat-row { max-width:95%; }
   .chat-suggestion-grid { grid-template-columns:1fr 1fr; }
   .ai-chat-form { flex-direction:column; }
+  .ai-chat-header-actions { width:100%; justify-content:flex-start; }
 }
