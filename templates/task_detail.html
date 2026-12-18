@@ -81,6 +81,26 @@
   </section>
 
   <section class="detail-card">
+    <div class="pomodoro-card" id="pomodoroCard" data-task-id="{{ task.id }}">
+      <div class="pomodoro-head">
+        <h3>{{ t('pomodoro.title') }}</h3>
+        <div class="pomodoro-modes">
+          <button type="button" class="pomo-mode active" data-minutes="25" data-kind="focus">{{ t('pomodoro.focus') }}</button>
+          <button type="button" class="pomo-mode" data-minutes="5" data-kind="break">{{ t('pomodoro.break') }}</button>
+        </div>
+      </div>
+      <div class="pomodoro-timer" id="pomoTimer">25:00</div>
+      <div class="pomodoro-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="pomoStart">{{ t('pomodoro.start') }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="pomoPause">{{ t('pomodoro.pause') }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="pomoReset">{{ t('pomodoro.reset') }}</button>
+      </div>
+      <div class="pomodoro-status" id="pomoStatus" aria-live="polite"></div>
+      <div class="pomodoro-note">{{ t('pomodoro.link_task') }}</div>
+    </div>
+  </section>
+
+  <section class="detail-card">
     <h3>{{ t('detail.attachments') }}</h3>
     <ul class="attachment-list">
       {% for att in task.attachments %}
@@ -127,4 +147,56 @@
     </ul>
   </section>
 </div>
+<script>
+(function(){
+  var card = document.getElementById('pomodoroCard');
+  if(!card) return;
+  var timerEl = document.getElementById('pomoTimer');
+  var statusEl = document.getElementById('pomoStatus');
+  var startBtn = document.getElementById('pomoStart');
+  var pauseBtn = document.getElementById('pomoPause');
+  var resetBtn = document.getElementById('pomoReset');
+  var modes = Array.prototype.slice.call(card.querySelectorAll('.pomo-mode'));
+  var total = 25*60, remaining = total, running = false, handle = null, kind = 'focus', minutes = 25;
+  var taskId = parseInt(card.getAttribute('data-task-id'), 10) || null;
+  function fmt(s){ var m=Math.floor(s/60), ss=s%60; return String(m).padStart(2,'0')+':'+String(ss).padStart(2,'0'); }
+  function render(){ timerEl.textContent = fmt(remaining); }
+  function setMode(btn){
+    modes.forEach(function(b){ b.classList.toggle('active', b===btn); });
+    minutes = parseInt(btn.getAttribute('data-minutes'),10) || 25;
+    kind = btn.getAttribute('data-kind') || 'focus';
+    total = minutes*60; remaining = total; running = false; clearInterval(handle); handle=null;
+    statusEl.textContent = '';
+    render();
+  }
+  modes.forEach(function(btn){ btn.addEventListener('click', function(){ if(!running) setMode(btn); }); });
+  function finish(){
+    running=false; clearInterval(handle); handle=null; remaining=0; render();
+    statusEl.textContent = {{ t('pomodoro.done')|tojson }};
+    try {
+      fetch({{ url_for('api_focus_log')|tojson }}, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({minutes: minutes, kind: kind, task_id: taskId})
+      });
+    } catch(e) {}
+  }
+  function tick(){
+    if(remaining <= 1){ finish(); return; }
+    remaining -= 1; render();
+  }
+  startBtn.addEventListener('click', function(){
+    if(running) return;
+    running = true; statusEl.textContent = '';
+    handle = setInterval(tick, 1000);
+  });
+  pauseBtn.addEventListener('click', function(){
+    if(!running) return;
+    running=false; clearInterval(handle); handle=null;
+  });
+  resetBtn.addEventListener('click', function(){
+    running=false; clearInterval(handle); handle=null; remaining = total; render(); statusEl.textContent='';
+  });
+  render();
+})();
+</script>
 {% endblock %}

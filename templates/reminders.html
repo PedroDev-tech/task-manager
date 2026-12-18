@@ -19,12 +19,16 @@
                 <input type="number" id="days" name="days" value="1" min="0" max="30">
             </div>
             <div class="reminder-submit">
-                <button type="submit" class="btn btn-primary">Enviar lembretes</button>
+                <button type="submit" class="btn btn-primary">{{ t('reminders.send') }}</button>
             </div>
         </div>
     </form>
     <p style="margin-top:1rem; color:var(--text-muted); font-size:0.85rem;">
-        Modo atual: <strong>{{ mail_mode|default('console') }}</strong>. Configure SMTP/MAIL_MODE=smtp para envio real.
+        {{ t('reminders.mode') }}: <strong>{{ mail_mode|default('console') }}</strong>. {{ t('reminders.mode_hint') }}
+    </p>
+    <p style="margin-top:.5rem; color:var(--text-muted); font-size:0.85rem;">
+        {{ t('reminders.auto') }}: <strong>{{ 'ON' if auto_reminders else 'OFF' }}</strong>{% if auto_reminders %} ({{ auto_reminders_minutes }} min){% endif %}.
+        <span style="display:block; margin-top:.25rem;">{{ t('reminders.auto_hint') }}</span>
     </p>
 </div>
 {% endblock %}

@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Task Manager{% endblock %}</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='task-manager-logo.png') }}?v=31">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+    <meta name="theme-color" content="#696663">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
     <script>
         (function () {
             var saved = localStorage.getItem('theme');
@@ -13,7 +19,7 @@
             if (localStorage.getItem('sidebar') === 'hidden') document.documentElement.setAttribute('data-sidebar', 'hidden');
         })();
     </script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=47">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=48">
 </head>
 <body>
     <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
@@ -34,7 +40,9 @@
                 <a href="{{ url_for('tasks', status='pendentes') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'pendentes' }}"><span class="nav-icon">○</span> {{ t('nav.pending') }}</a>
                 <a href="{{ url_for('tasks', status='em_andamento') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'em_andamento' }}"><span class="nav-icon">◔</span> {{ t('status.in_progress') }}</a>
                 <a href="{{ url_for('tasks', status='concluidas') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'concluidas' }}"><span class="nav-icon">✓</span> {{ t('nav.done') }}</a>
+                <a href="{{ url_for('kanban') }}" class="nav-link {{ 'active' if request.endpoint == 'kanban' }}"><span class="nav-icon">▥</span> {{ t('nav.kanban') }}</a>
                 <a href="{{ url_for('calendar_view') }}" class="nav-link {{ 'active' if request.endpoint == 'calendar_view' }}"><span class="nav-icon">▦</span> {{ t('nav.calendar') }}</a>
+                <a href="{{ url_for('insights') }}" class="nav-link {{ 'active' if request.endpoint == 'insights' }}"><span class="nav-icon">◔</span> {{ t('nav.insights') }}</a>
                 <a href="{{ url_for('ai_chat') }}" class="nav-link {{ 'active' if request.endpoint == 'ai_chat' }}"><span class="nav-icon">✦</span> {{ t('nav.ai') }}</a>
                 <a href="{{ url_for('reminders') }}" class="nav-link {{ 'active' if request.endpoint == 'reminders' }}"><span class="nav-icon">✉</span> {{ t('nav.reminders') }}</a>
                 <a href="{{ url_for('notifications') }}" class="nav-link {{ 'active' if request.endpoint == 'notifications' }}"><span class="nav-icon">🔔</span> {{ t('nav.notifications') }} {% if unread_notifications %}<span class="nav-badge">{{ unread_notifications }}</span>{% endif %}</a>
@@ -71,6 +79,11 @@
                 </div>
                 {% endif %}
                 <div class="topbar-actions">
+                    <button type="button" class="cmdk-trigger" id="cmdkTrigger" aria-label="{{ t('cmdk.open') }}" title="{{ t('cmdk.open') }} (Ctrl+K)">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                        <span class="cmdk-trigger-label">{{ t('cmdk.open') }}</span>
+                        <kbd>Ctrl K</kbd>
+                    </button>
                     <div class="lang-switch" role="group" aria-label="{{ t('lang.label') }}">
                         {% for code, name in languages %}
                         <a href="{{ lang_url(code) }}" title="{{ name }}" class="lang-option {{ 'active' if lang == code }}">{{ code|upper }}</a>
@@ -101,6 +114,30 @@
             </main>
         </div>
     </div>
+    <div class="cmdk-overlay" id="cmdkOverlay" aria-hidden="true">
+        <div class="cmdk-dialog" role="dialog" aria-modal="true" aria-label="{{ t('cmdk.title') }}">
+            <div class="cmdk-input-wrap">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input type="text" id="cmdkInput" class="cmdk-input" placeholder="{{ t('cmdk.placeholder') }}" autocomplete="off" spellcheck="false">
+                <kbd class="cmdk-esc">Esc</kbd>
+            </div>
+            <div class="cmdk-body">
+                <div class="cmdk-section">
+                    <div class="cmdk-section-title">{{ t('cmdk.actions') }}</div>
+                    <div id="cmdkActions" class="cmdk-list"></div>
+                </div>
+                <div class="cmdk-section">
+                    <div class="cmdk-section-title">{{ t('cmdk.tasks') }}</div>
+                    <div id="cmdkResults" class="cmdk-list"><div class="cmdk-empty">{{ t('cmdk.type') }}</div></div>
+                </div>
+            </div>
+            <div class="cmdk-footer">
+                <span><kbd>↑</kbd><kbd>↓</kbd> {{ t('cmdk.nav') }}</span>
+                <span><kbd>Enter</kbd> {{ t('cmdk.go') }}</span>
+                <span><kbd>Esc</kbd> {{ t('cmdk.close') }}</span>
+            </div>
+        </div>
+    </div>
     <script>
         document.getElementById('themeToggle').addEventListener('click', function () {
             var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -118,6 +155,94 @@
             var el = btn.closest('.flash'); el.style.opacity = '0'; setTimeout(() => el.style.display = 'none', 300);
         }));
         setTimeout(() => { document.querySelectorAll('.flash').forEach(el => { el.style.opacity = '0'; setTimeout(() => el.style.display = 'none', 300); }); }, 4000);
+
+        (function () {
+            var overlay = document.getElementById('cmdkOverlay');
+            var input = document.getElementById('cmdkInput');
+            var actionsEl = document.getElementById('cmdkActions');
+            var resultsEl = document.getElementById('cmdkResults');
+            var trigger = document.getElementById('cmdkTrigger');
+            if (!overlay || !input) return;
+            var actions = [
+                { label: {{ t('nav.new_task')|tojson }}, url: {{ url_for('create')|tojson }}, icon: '+' },
+                { label: {{ t('nav.all')|tojson }}, url: {{ url_for('tasks')|tojson }}, icon: '◧' },
+                { label: {{ t('nav.kanban')|tojson }}, url: {{ url_for('kanban')|tojson }}, icon: '▥' },
+                { label: {{ t('nav.calendar')|tojson }}, url: {{ url_for('calendar_view')|tojson }}, icon: '▦' },
+                { label: {{ t('nav.insights')|tojson }}, url: {{ url_for('insights')|tojson }}, icon: '◔' },
+                { label: {{ t('nav.ai')|tojson }}, url: {{ url_for('ai_chat')|tojson }}, icon: '✦' },
+                { label: {{ t('nav.notifications')|tojson }}, url: {{ url_for('notifications')|tojson }}, icon: '!' }
+            ];
+            var taskItems = [];
+            var active = -1;
+            function renderActions(filter) {
+                var q = (filter || '').toLowerCase();
+                var filtered = actions.filter(function (a) { return !q || a.label.toLowerCase().indexOf(q) !== -1; });
+                actionsEl.innerHTML = filtered.map(function (a) {
+                    return '<a class="cmdk-item" data-url="' + a.url + '"><span class="cmdk-item-icon">' + a.icon + '</span><span class="cmdk-item-label">' + a.label + '</span></a>';
+                }).join('') || '<div class="cmdk-empty">{{ t("cmdk.no_results") }}</div>';
+            }
+            function renderTasks(items, q) {
+                if (!q) { resultsEl.innerHTML = '<div class="cmdk-empty">{{ t("cmdk.type") }}</div>'; taskItems = []; return; }
+                taskItems = items || [];
+                if (!taskItems.length) { resultsEl.innerHTML = '<div class="cmdk-empty">{{ t("cmdk.no_results") }}</div>'; return; }
+                resultsEl.innerHTML = taskItems.map(function (t) {
+                    var meta = [t.status, t.priority].filter(Boolean).join(' · ');
+                    return '<a class="cmdk-item" data-url="' + t.url + '"><span class="cmdk-item-icon">•</span><span class="cmdk-item-label">' + t.title.replace(/</g,'&lt;') + '</span><span class="cmdk-item-meta">' + meta + '</span></a>';
+                }).join('');
+            }
+            function allItems() { return Array.prototype.slice.call(overlay.querySelectorAll('.cmdk-item[data-url]')); }
+            function setActive(i) {
+                var items = allItems();
+                items.forEach(function (el) { el.classList.remove('active'); });
+                if (!items.length) { active = -1; return; }
+                active = Math.max(0, Math.min(i, items.length - 1));
+                items[active].classList.add('active');
+                items[active].scrollIntoView({ block: 'nearest' });
+            }
+            function open() {
+                overlay.classList.add('open'); overlay.setAttribute('aria-hidden', 'false');
+                input.value = ''; renderActions(''); renderTasks([], ''); active = -1;
+                setTimeout(function(){ input.focus(); }, 20);
+            }
+            function close() { overlay.classList.remove('open'); overlay.setAttribute('aria-hidden', 'true'); }
+            if (trigger) trigger.addEventListener('click', open);
+            overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+            var timer = null;
+            input.addEventListener('input', function () {
+                var q = input.value.trim();
+                renderActions(q); setActive(0);
+                clearTimeout(timer);
+                if (!q) { renderTasks([], ''); return; }
+                timer = setTimeout(function () {
+                    fetch({{ url_for('api_command_palette')|tojson }} + '?q=' + encodeURIComponent(q))
+                        .then(function (r) { return r.ok ? r.json() : {tasks:[]}; })
+                        .then(function (d) { if (input.value.trim() === q) { renderTasks(d.tasks || [], q); setActive(0); } })
+                        .catch(function () { renderTasks([], q); });
+                }, 180);
+            });
+            overlay.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') { e.preventDefault(); close(); }
+                else if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+                else if (e.key === 'Enter') {
+                    var items = allItems();
+                    if (items[active]) { e.preventDefault(); window.location.href = items[active].getAttribute('data-url'); }
+                }
+            });
+            document.addEventListener('keydown', function (e) {
+                if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); overlay.classList.contains('open') ? close() : open(); }
+                if (e.key === '/' && !overlay.classList.contains('open')) {
+                    var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+                    if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && !document.activeElement.isContentEditable) { e.preventDefault(); open(); }
+                }
+            });
+        })();
+
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', function () {
+                navigator.serviceWorker.register({{ url_for('service_worker')|tojson }}, { scope: '/' }).catch(function () {});
+            });
+        }
     </script>
 </body>
 </html>

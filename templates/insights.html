@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}{{ t('insights.title') }}{% endblock %}
+{% block breadcrumb %}<span class="crumb-sep">/</span><span class="crumb current">{{ t('insights.crumb') }}</span>{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ t('insights.heading') }}</h1>
+    <p class="page-sub">{{ t('insights.sub') }}</p>
+  </div>
+</section>
+
+<section class="insight-kpis">
+  <div class="insight-kpi"><span class="insight-kpi-num">{{ completion_rate }}%</span><span class="insight-kpi-label">{{ t('insights.completion_rate') }}</span></div>
+  <div class="insight-kpi"><span class="insight-kpi-num">{{ completed_7d }}</span><span class="insight-kpi-label">{{ t('insights.completed_7d') }}</span></div>
+  <div class="insight-kpi"><span class="insight-kpi-num">{{ created_7d }}</span><span class="insight-kpi-label">{{ t('insights.created_7d') }}</span></div>
+  <div class="insight-kpi"><span class="insight-kpi-num">{{ focus_today }}</span><span class="insight-kpi-label">{{ t('pomodoro.today') }}</span></div>
+  <div class="insight-kpi"><span class="insight-kpi-num">{{ streak }}</span><span class="insight-kpi-label">{{ t('insights.streak') }}</span></div>
+</section>
+
+<div class="insights-grid">
+  <section class="insight-card">
+    <h3>{{ t('insights.weekly') }}</h3>
+    <div class="chart-bars" aria-label="{{ t('insights.weekly') }}">
+      {% for d in days %}
+      <div class="chart-col">
+        <div class="chart-col-bars">
+          <div class="chart-bar chart-bar-created" style="height: {{ (d.created * 100 / max_day)|round(0) }}%" title="{{ t('insights.created_7d') }}: {{ d.created }}"></div>
+          <div class="chart-bar chart-bar-done" style="height: {{ (d.completed * 100 / max_day)|round(0) }}%" title="{{ t('insights.completed_7d') }}: {{ d.completed }}"></div>
+        </div>
+        <span class="chart-label">{{ d.label }}</span>
+        <span class="chart-val">{{ d.completed }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="chart-legend"><span><i class="legend-dot done"></i>{{ t('status.done') }}</span><span><i class="legend-dot created"></i>{{ t('stat.total') }}</span></div>
+  </section>
+
+  <section class="insight-card">
+    <h3>{{ t('dashboard.by_status') }}</h3>
+    <div class="mini-bars">
+      {% for row in status_data %}
+      <div class="mini-bar-row">
+        <span class="mini-bar-label">{{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[row.key]) }}</span>
+        <div class="mini-bar"><span style="width: {{ row.pct }}%"></span></div>
+        <span class="mini-bar-val">{{ row.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="insight-card">
+    <h3>{{ t('insights.by_priority') }}</h3>
+    <div class="mini-bars">
+      {% for row in priority_data %}
+      <div class="mini-bar-row">
+        <span class="mini-bar-label">{{ t({'alta':'prio.high','media':'prio.medium','baixa':'prio.low'}[row.key]) }}</span>
+        <div class="mini-bar"><span style="width: {{ row.pct }}%"></span></div>
+        <span class="mini-bar-val">{{ row.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="insight-card">
+    <h3>{{ t('insights.by_tag') }}</h3>
+    {% if top_tags %}
+    <div class="mini-bars">
+      {% for row in top_tags %}
+      <div class="mini-bar-row">
+        <span class="mini-bar-label">{{ row.name }}</span>
+        <div class="mini-bar"><span style="width: {{ row.pct }}%"></span></div>
+        <span class="mini-bar-val">{{ row.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="page-sub">{{ t('insights.no_data') }}</p>
+    {% endif %}
+  </section>
+
+  <section class="insight-card">
+    <h3>{{ t('pomodoro.title') }}</h3>
+    <div class="focus-summary">
+      <div class="focus-summary-item"><strong>{{ focus_today }}</strong><span>{{ t('insights.focus_time') }} {{ t('pomodoro.today')|lower }}</span></div>
+      <div class="focus-summary-item"><strong>{{ focus_minutes }}</strong><span>{{ t('insights.focus_time') }} (total)</span></div>
+      <div class="focus-summary-item"><strong>{{ focus_sessions_count }}</strong><span>{{ t('pomodoro.sessions') }}</span></div>
+    </div>
+    <p class="page-sub" style="margin-top:.9rem;">{{ t('pomodoro.link_task') }}.</p>
+  </section>
+</div>
+{% endblock %}

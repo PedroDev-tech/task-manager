@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}{{ t('kanban.title') }}{% endblock %}
+{% block breadcrumb %}<span class="crumb-sep">/</span><span class="crumb current">{{ t('kanban.crumb') }}</span>{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ t('kanban.heading') }}</h1>
+    <p class="page-sub">{{ t('kanban.sub') }}</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('tasks') }}">{{ t('view.list') }}</a>
+    <a class="btn btn-primary btn-sm" href="{{ url_for('create') }}">{{ t('nav.new_task') }}</a>
+  </div>
+</section>
+
+<section class="kanban-stats">
+  <div class="kanban-stat"><span class="kanban-stat-num">{{ total }}</span><span class="kanban-stat-label">{{ t('stat.total') }}</span></div>
+  <div class="kanban-stat"><span class="kanban-stat-num">{{ pending }}</span><span class="kanban-stat-label">{{ t('status.pending') }}</span></div>
+  <div class="kanban-stat"><span class="kanban-stat-num">{{ in_progress }}</span><span class="kanban-stat-label">{{ t('status.in_progress') }}</span></div>
+  <div class="kanban-stat"><span class="kanban-stat-num">{{ done }}</span><span class="kanban-stat-label">{{ t('status.done') }}</span></div>
+</section>
+
+<div class="kanban-board" id="kanbanBoard">
+  {% for status, label_key, icon in [('pendente','status.pending','○'), ('em_andamento','status.in_progress','◔'), ('concluida','status.done','✓')] %}
+  <section class="kanban-column" data-status="{{ status }}">
+    <div class="kanban-column-head">
+      <div class="kanban-column-title"><span class="kanban-col-icon">{{ icon }}</span> {{ t(label_key) }}</div>
+      <span class="kanban-count">{{ columns[status]|length }}</span>
+    </div>
+    <div class="kanban-dropzone" data-status="{{ status }}">
+      {% for task in columns[status] %}
+      <article class="kanban-card" draggable="true" data-id="{{ task.id }}">
+        <div class="kanban-card-top">
+          <span class="priority-badge priority-{{ task.priority }}">{{ t({'alta':'prio.high','media':'prio.medium','baixa':'prio.low'}[task.priority]) }}</span>
+          {% if task.is_overdue %}<span class="kanban-flag overdue">{{ t('task.overdue_tag') }}</span>{% endif %}
+        </div>
+        <a class="kanban-card-title" href="{{ url_for('task_detail', task_id=task.id) }}">{{ task.title }}</a>
+        {% if task.description %}<p class="kanban-card-desc">{{ task.description[:90] }}{% if task.description|length > 90 %}…{% endif %}</p>{% endif %}
+        <div class="kanban-card-meta">
+          {% if task.due_date %}<span class="meta-pill {{ 'overdue' if task.is_overdue }}">{{ task.due_date.strftime(date_format) }}</span>{% endif %}
+          {% if task.subtask_progress.total %}<span class="meta-pill">{{ task.subtask_progress.done }}/{{ task.subtask_progress.total }}</span>{% endif %}
+          {% for tag in task.tags[:2] %}<span class="tag-chip">{{ tag.name }}</span>{% endfor %}
+        </div>
+        <div class="kanban-card-actions">
+          <form method="POST" action="{{ url_for('kanban_move', task_id=task.id) }}">
+            <select name="status" class="kanban-move-select" aria-label="{{ t('detail.move_to') }}">
+              {% for s in ['pendente','em_andamento','concluida'] %}
+              <option value="{{ s }}" {{ 'selected' if task.status == s }}>{{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[s]) }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-sm btn-ghost">{{ t('bulk.apply') }}</button>
+          </form>
+        </div>
+      </article>
+      {% else %}
+      <div class="kanban-empty">{{ t('kanban.empty') }}</div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+<div id="kanbanLive" class="sr-only" aria-live="polite"></div>
+<script>
+(function(){
+  var board = document.getElementById('kanbanBoard');
+  if(!board) return;
+  var dragged = null;
+  function postMove(id, status){
+    return fetch({{ url_for('kanban_move', task_id=0)|tojson }}.replace('/0','/' + id), {
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Requested-With':'fetch'},
+      body: JSON.stringify({status: status})
+    }).then(function(r){ return r.json(); }).then(function(d){
+      if(d && d.ok){
+        var live = document.getElementById('kanbanLive'); if(live) live.textContent = {{ t('kanban.moved')|tojson }};
+      } else { window.location.reload(); }
+    }).catch(function(){ window.location.reload(); });
+  }
+  board.addEventListener('dragstart', function(e){
+    var card = e.target.closest('.kanban-card'); if(!card) return;
+    dragged = card; card.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try{ e.dataTransfer.setData('text/plain', card.dataset.id); }catch(_){}
+  });
+  board.addEventListener('dragend', function(e){
+    var card = e.target.closest('.kanban-card'); if(card) card.classList.remove('dragging');
+    board.querySelectorAll('.kanban-dropzone').forEach(function(z){ z.classList.remove('drag-over'); });
+    dragged = null;
+  });
+  board.querySelectorAll('.kanban-dropzone').forEach(function(zone){
+    zone.addEventListener('dragover', function(e){ e.preventDefault(); zone.classList.add('drag-over'); });
+    zone.addEventListener('dragleave', function(e){ if(!zone.contains(e.relatedTarget)) zone.classList.remove('drag-over'); });
+    zone.addEventListener('drop', function(e){
+      e.preventDefault(); zone.classList.remove('drag-over');
+      var card = dragged; if(!card) return;
+      var newStatus = zone.dataset.status;
+      var oldZone = card.closest('.kanban-dropzone');
+      if(oldZone === zone) return;
+      var empty = zone.querySelector('.kanban-empty'); if(empty) empty.remove();
+      zone.prepend(card);
+      // update select
+      var sel = card.querySelector('.kanban-move-select'); if(sel) sel.value = newStatus;
+      // update counts
+      board.querySelectorAll('.kanban-column').forEach(function(col){
+        var c = col.querySelectorAll('.kanban-card').length;
+        var badge = col.querySelector('.kanban-count'); if(badge) badge.textContent = c;
+        var z = col.querySelector('.kanban-dropzone');
+        if(c === 0 && z && !z.querySelector('.kanban-empty')){ var d=document.createElement('div'); d.className='kanban-empty'; d.textContent={{ t('kanban.empty')|tojson }}; z.appendChild(d); }
+      });
+      postMove(card.dataset.id, newStatus);
+    });
+  });
+})();
+</script>
+{% endblock %}

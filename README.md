@@ -1,26 +1,42 @@
 # Task Manager
 
-Aplicação web de gerenciamento de tarefas construída com **Flask** e **Flask-SQLAlchemy**. Permite criar, editar, listar, filtrar, ordenar, concluir e excluir tarefas, com prioridade, prazo, **etiquetas (tags)**, **anexos**, **API REST JSON**, **lembretes**, **notificações por e-mail** de tarefas atrasadas e **assistente conversacional** — com interface em Português/Inglês e tema claro/escuro.
+Aplicação web de gerenciamento de tarefas construída com **Flask** e **Flask-SQLAlchemy**. Permite criar, editar, listar, filtrar, ordenar, concluir e excluir tarefas, com prioridade, prazo, **etiquetas (tags)**, **anexos**, **subtarefas**, **comentários**, **histórico de atividade**, **quadro Kanban**, **insights de produtividade**, **Pomodoro**, **calendário**, **API REST JSON**, **PWA instalável/offline**, **lembretes**, **notificações por e-mail** e **assistente conversacional (IA)** — com interface em Português/Inglês e tema claro/escuro.
 
 ## Funcionalidades
 
+### Tarefas e organização
 - **CRUD de tarefas** — criar, listar, editar e excluir.
-- **Prioridade** (`alta`, `media`, `baixa`) e **prazo** (`due_date`).
+- **Prioridade** (`alta`, `media`, `baixa`), **status** (`pendente`, `em_andamento`, `concluida`) e **prazo** (`due_date`).
 - **Concluir/reabrir** com um clique (`/toggle/<id>`).
+- **Recorrência** (`nenhuma`, `diaria`, `semanal`, `mensal`) — ao concluir, a próxima ocorrência é criada automaticamente.
 - **Etiquetas/categorias** — múltiplas tags por tarefa e filtro por tag.
+- **Subtarefas** com progresso, **comentários** e **histórico de atividade** na página de detalhe.
 - **Anexos** — upload múltiplo, download e remoção de arquivos.
 - **Busca** por título ou descrição.
-- **Filtros** por status (todas, pendentes, concluídas, atrasadas, hoje), prioridade e tag.
-- **Ordenação** por mais recente, prazo ou prioridade.
-- **Paginação** (8 itens por página).
-- **Dashboard de estatísticas** (total, pendentes, concluídas, atrasadas) em consulta agregada única.
+- **Filtros** por status (todas, pendentes, em andamento, concluídas, atrasadas, hoje), prioridade, tag, prazo, recorrência, anexos e sem prazo.
+- **Ordenação** por mais recente, prazo, prioridade ou urgência; **paginação** (8 itens por página).
+- **Exportação/importação** CSV e JSON respeitando os filtros atuais.
+- **Ações em lote** — concluir, reabrir, mudar status/prioridade, adicionar tag e excluir.
+
+### Visualização e produtividade
+- **Dashboard de estatísticas** (total, pendentes, em andamento, concluídas, atrasadas) em consulta agregada única, com barras de progresso/prioridade.
+- **Quadro Kanban** (`/kanban`) com colunas por status, **arrastar e soltar** para mudar status e seletor/botão como alternativa (acessível e sem JavaScript drag).
+- **Insights** (`/insights`) — taxa de conclusão, concluídas/criadas nos últimos 7 dias, foco do dia, dias ativos, gráfico semanal e distribuição por status, prioridade e tags.
+- **Pomodoro** na página de detalhe da tarefa — modos foco/pausa, iniciar/pausar/resetar; sessões concluídas são persistidas e aparecem nos insights.
+- **Calendário mensal** (`/calendar`) com tarefas por prazo e reagendamento rápido.
+- **Paleta de comandos** (Ctrl+K / Cmd+K ou `/`) — busca tarefas e ações por teclado, com navegação por setas e Enter; `Esc` fecha.
 - **Indicadores visuais** de tarefas atrasadas e com prazo para hoje.
-- **Lembretes** de tarefas próximas do vencimento e atrasadas (`/reminders`).
+
+### Notificações, acesso e integrações
+- **Lembretes** de tarefas próximas do vencimento e atrasadas (`/reminders`), com opção de automação automática por intervalo (`AUTO_REMINDERS`).
+- **Notificações in-app** idempotentes por dia, com badge de não lidas no menu (`/notifications`).
 - **Notificações por e-mail** de tarefas atrasadas (`/notify/overdue`), via console ou SMTP.
-- **API REST (JSON)** com CRUD completo.
+- **PWA** — manifesto, service worker, cache de shell/assets, navegação com fallback offline e opção de instalar como aplicativo.
+- **API REST (JSON)** com CRUD, bulk e endpoints do assistente.
+- **Autenticação opcional** por sessão (`AUTH_REQUIRED`) e proteção da API por token (`API_TOKEN`).
 - **Internacionalização** Português/Inglês (i18n próprio, sem dependências extras).
 - **Tema claro/escuro** e **sidebar colapsável**, com preferência salva no navegador.
-- **Acessibilidade** — skip link, foco visível, ARIA e mensagens de feedback (flash).
+- **Acessibilidade** — skip link, foco visível, ARIA, live regions, suporte a `prefers-reduced-motion` e mensagens de feedback (flash).
 - **Assistente IA conversacional** — memória da conversa, contexto das tarefas, perguntas follow-up ("e a primeira?"), criação/conclusão/exclusão de tarefas por chat e modelo externo opcional.
 - **Apresentação** do projeto em slides (reveal.js) — veja `slides.html`.
 
@@ -30,32 +46,43 @@ Aplicação web de gerenciamento de tarefas construída com **Flask** e **Flask-
 - [Flask](https://palletsprojects.com/p/flask/) 3.1.1
 - [Flask-SQLAlchemy](https://flask-sqlalchemy.palletsprojects.com/) 3.1.1
 - SQLite (banco de dados)
-- Jinja2 + HTML/CSS (templates e temas)
+- Jinja2 + HTML/CSS e JavaScript vanilla (templates, temas e interatividade)
+- Service Worker + Web App Manifest (PWA)
 - [reveal.js](https://revealjs.com/) (apresentação em `slides.html`)
 
 ## Estrutura do projeto
 
 ```
 task-manager/
-├── app.py                    # Aplicação principal (rotas, modelos e API)
-├── i18n.py                   # Traduções (Português/Inglês) e idioma padrão
-├── tests.py                  # Testes automatizados (unittest)
-├── slides.html               # Apresentação do projeto (reveal.js)
-├── requirements.txt          # Dependências do projeto
-├── .env.example              # Exemplo de variáveis de ambiente
+├── app.py                       # Aplicação principal (rotas, modelos, API e motor do assistente)
+├── i18n.py                      # Traduções (Português/Inglês), formatos de data e idioma padrão
+├── tests.py                     # Testes automatizados (unittest)
+├── slides.html                  # Apresentação do projeto (reveal.js)
+├── requirements.txt             # Dependências do projeto
 ├── README.md
 ├── static/
-│   ├── style.css             # Estilos da interface (temas claro/escuro)
-│   ├── task-manager-logo.png # Logomarca oficial e favicon
+│   ├── style.css                # Estilos da interface (temas claro/escuro + componentes v48)
+│   ├── manifest.webmanifest     # Manifesto PWA (nome, ícones, display standalone)
+│   ├── service-worker.js        # Cache de shell/assets e fallback offline
+│   ├── fonts/                   # Fonte Manrope (woff2, latin e latin-ext)
+│   ├── task-manager-logo.png    # Logomarca oficial e favicon
+│   └── apple-touch-icon.png     # Ícone para instalação no iOS
 ├── templates/
-│   ├── base.html             # Layout base (sidebar, topbar, tema, i18n, flashes)
-│   ├── home.html             # Página inicial (landing)
-│   ├── tasks.html            # Listagem + filtros + paginação
-│   ├── form.html             # Formulário de criação/edição (com tags e anexos)
-│   └── reminders.html        # Envio de lembretes
-├── uploads/                  # Arquivos anexados (gerado em tempo de execução)
+│   ├── base.html                # Layout base (sidebar, topbar, tema, i18n, flashes, paleta de comandos, SW)
+│   ├── home.html                # Página inicial (landing)
+│   ├── tasks.html               # Listagem + filtros + paginação + dashboard
+│   ├── form.html                # Formulário de criação/edição (tags, anexos e sugestão IA)
+│   ├── task_detail.html         # Detalhe, subtarefas, comentários, anexos, histórico e Pomodoro
+│   ├── kanban.html              # Quadro Kanban com drag-and-drop
+│   ├── insights.html            # Insights de produtividade
+│   ├── calendar.html            # Calendário mensal e reagendamento
+│   ├── ai_chat.html             # Chat do assistente
+│   ├── notifications.html       # Notificações in-app
+│   ├── reminders.html           # Envio de lembretes
+│   └── login.html               # Login (quando AUTH_REQUIRED=1)
+├── uploads/                     # Arquivos anexados (gerado em tempo de execução)
 └── instance/
-    └── tasks.db              # Banco de dados SQLite (gerado automaticamente)
+    └── tasks.db                 # Banco de dados SQLite (gerado automaticamente)
 ```
 
 ## Requisitos
@@ -74,9 +101,9 @@ cd task-manager
 ### 2. Criar e ativar o ambiente virtual (opcional, recomendado)
 
 ```bash
-python3 -m venv venv
-source venv/bin/activate       # Linux/macOS
-# venv\Scripts\activate        # Windows
+python3 -m venv .venv
+source .venv/bin/activate       # Linux/macOS
+# .venv\Scripts\activate        # Windows
 ```
 
 ### 3. Instalar as dependências
@@ -97,77 +124,118 @@ O servidor inicia em `http://0.0.0.0:5000`. Acesse no navegador:
 http://localhost:5000
 ```
 
-> O banco de dados (`instance/tasks.db`) e a pasta `uploads/` são criados na primeira execução.
+> O banco de dados (`instance/tasks.db`) e a pasta `uploads/` são criados na primeira execução. O service worker é registrado automaticamente em navegadores compatíveis (PWA funciona melhor em `localhost` ou HTTPS).
 
 ## Configuração (variáveis de ambiente)
 
-Copie `.env.example` e ajuste conforme necessário:
+Defina as variáveis no ambiente da aplicação. Em uma instalação com systemd de usuário, use `~/.config/task-manager.env` (veja a seção Assistente IA).
 
-| Variável              | Padrão                 | Descrição                                        |
-|-----------------------|------------------------|--------------------------------------------------|
-| `SECRET_KEY`          | aleatória por execução | Chave de sessão do Flask                         |
-| `DATABASE_URL`        | `sqlite:///tasks.db`   | URI do banco de dados                            |
-| `UPLOAD_FOLDER`       | `./uploads`            | Pasta de armazenamento dos anexos               |
-| `MAX_CONTENT_LENGTH`  | `5242880` (5 MB)       | Tamanho máximo de upload, em bytes              |
-| `MAIL_MODE`           | `console`              | `console` (não envia) ou `smtp`                 |
-| `SMTP_HOST`           | `localhost`            | Servidor SMTP                                    |
-| `SMTP_PORT`           | `25`                   | Porta SMTP                                       |
-| `SMTP_USERNAME`       | —                      | Usuário SMTP (opcional)                         |
-| `SMTP_PASSWORD`       | —                      | Senha SMTP (opcional)                           |
-| `SMTP_USE_TLS`        | `0`                    | Ativa TLS (`1`/`0`)                              |
-| `NOTIFY_EMAIL`        | `admin@localhost`      | Destinatário das notificações e lembretes       |
-| `AI_API_KEY`          | —                      | Chave de API de modelo (OpenAI-compatible). Sem chave, o chat usa o modo local |
-| `OPENAI_API_KEY`      | —                      | Alternativa a `AI_API_KEY`                      |
-| `AI_BASE_URL`         | `https://api.openai.com/v1` | Base URL da API de chat                   |
-| `AI_MODEL`            | `gpt-4o-mini`          | Modelo usado quando a API está configurada      |
-| `AI_TIMEOUT`          | `15`                   | Timeout em segundos para chamadas ao modelo     |
+| Variável                 | Padrão                         | Descrição                                                                 |
+|--------------------------|--------------------------------|---------------------------------------------------------------------------|
+| `SECRET_KEY`             | aleatória por execução         | Chave de sessão do Flask                                                  |
+| `DATABASE_URL`           | `sqlite:///tasks.db`           | URI do banco de dados                                                     |
+| `UPLOAD_FOLDER`          | `./uploads`                    | Pasta de armazenamento dos anexos                                        |
+| `MAX_CONTENT_LENGTH`     | `5242880` (5 MB)               | Tamanho máximo de upload, em bytes                                       |
+| `MAIL_MODE`              | `console`                      | `console` (não envia) ou `smtp`                                          |
+| `SMTP_HOST`              | `localhost`                    | Servidor SMTP                                                             |
+| `SMTP_PORT`              | `25`                           | Porta SMTP                                                                |
+| `SMTP_USERNAME`          | —                              | Usuário SMTP (opcional)                                                   |
+| `SMTP_PASSWORD`          | —                              | Senha SMTP (opcional)                                                     |
+| `SMTP_USE_TLS`           | `0`                            | Ativa TLS (`1`/`0`)                                                       |
+| `NOTIFY_EMAIL`           | `admin@localhost`              | Destinatário das notificações e lembretes                                |
+| `AUTO_REMINDERS`         | `0`                            | Envio automático de lembretes em segundo plano (`1`/`0`, best-effort)     |
+| `AUTO_REMINDERS_MINUTES` | `60`                           | Intervalo mínimo entre execuções automáticas (mínimo efetivo: 5 min)      |
+| `REMINDER_DAYS_BEFORE`   | `1`                            | Dias de antecedência dos lembretes automáticos                            |
+| `AUTH_REQUIRED`          | `0`                            | Exige login por sessão (`1`/`0`)                                          |
+| `ADMIN_USER`             | `admin`                        | Usuário admin criado automaticamente quando `AUTH_REQUIRED=1`             |
+| `ADMIN_PASSWORD`         | `admin`                        | Senha do usuário admin (altere em produção)                               |
+| `API_TOKEN`              | —                              | Token para a API via header `X-API-Token` ou query `?token=`              |
+| `AI_API_KEY`             | —                              | Chave de API de modelo (OpenAI-compatible). Sem chave, o chat usa o modo local |
+| `OPENAI_API_KEY`         | —                              | Alternativa a `AI_API_KEY`                                                |
+| `AI_BASE_URL`            | `https://api.openai.com/v1`    | Base URL da API de chat                                                   |
+| `AI_MODEL`               | `gpt-4o-mini`                  | Modelo usado quando a API está configurada                                |
+| `AI_TIMEOUT`             | `15`                           | Timeout em segundos para chamadas ao modelo                               |
 
 ## Rotas e endpoints
 
 ### Interface web
 
-| Método   | Rota                    | Descrição                                             |
-|----------|-------------------------|-------------------------------------------------------|
-| GET      | `/`                     | Página inicial (landing)                              |
-| GET      | `/tasks`                | Lista tarefas (filtros, busca, ordenação e paginação) |
-| GET      | `/create`               | Formulário de nova tarefa                             |
-| POST     | `/create`               | Cria a tarefa (com tags e anexos)                     |
-| GET      | `/edit/<id>`            | Formulário de edição                                  |
-| POST     | `/edit/<id>`            | Atualiza a tarefa                                     |
-| POST     | `/toggle/<id>`          | Alterna status pendente/concluída                     |
-| POST     | `/delete/<id>`          | Exclui a tarefa (e seus anexos)                       |
-| GET      | `/reminders`            | Página de envio de lembretes                          |
-| POST     | `/reminders`            | Envia lembretes (campo `days`)                        |
-| POST/GET | `/notify/overdue`       | Dispara notificação de tarefas atrasadas              |
-| GET      | `/uploads/<filename>`   | Download de um anexo                                  |
-| POST     | `/attachments/<id>/delete` | Remove um anexo                                    |
-| GET      | `/ai`                   | Página do assistente conversacional                   |
-| GET      | `/favicon.ico`          | Favicon da aplicação                                  |
+| Método   | Rota                            | Descrição                                                    |
+|----------|---------------------------------|--------------------------------------------------------------|
+| GET      | `/`                             | Página inicial (landing)                                     |
+| GET      | `/tasks`                        | Lista tarefas (filtros, busca, ordenação e paginação)        |
+| GET      | `/create`                       | Formulário de nova tarefa                                    |
+| POST     | `/create`                       | Cria a tarefa (com tags, subtarefas e anexos)                |
+| GET      | `/edit/<id>`                    | Formulário de edição                                         |
+| POST     | `/edit/<id>`                    | Atualiza a tarefa                                            |
+| GET      | `/task/<id>`                    | Detalhe da tarefa (subtarefas, comentários, Pomodoro)        |
+| POST     | `/toggle/<id>`                  | Alterna status pendente/concluída                            |
+| POST     | `/task/<id>/status/<status>`    | Define um status específico                                  |
+| POST     | `/delete/<id>`                  | Exclui a tarefa (e seus anexos)                              |
+| POST     | `/bulk`                         | Aplica ação em lote                                          |
+| GET      | `/kanban`                       | Quadro Kanban                                                |
+| POST     | `/kanban/move/<id>`             | Move tarefa entre colunas (JSON ou formulário)               |
+| GET      | `/insights`                     | Insights de produtividade                                    |
+| GET      | `/calendar`                     | Calendário mensal                                            |
+| POST     | `/calendar/reschedule/<id>`     | Reagenda o prazo de uma tarefa                               |
+| GET/POST | `/export.csv`, `/export.json`   | Exportação (GET) — respectivamente CSV e JSON                |
+| POST     | `/import`                       | Importação CSV/JSON                                          |
+| GET      | `/reminders`                    | Página de envio de lembretes                                 |
+| POST     | `/reminders`                    | Envia lembretes (campo `days`)                               |
+| POST/GET | `/notify/overdue`               | Dispara notificação de tarefas atrasadas                     |
+| GET      | `/notifications`                | Notificações in-app                                          |
+| POST     | `/notifications/read`           | Marca todas como lidas                                       |
+| GET      | `/ai`                           | Página do assistente conversacional                          |
+| GET/POST | `/login`, `/logout`             | Autenticação (quando `AUTH_REQUIRED=1`)                      |
+| GET      | `/uploads/<filename>`           | Download de um anexo                                         |
+| POST     | `/attachments/<id>/delete`      | Remove um anexo                                              |
+| GET      | `/favicon.ico`                  | Favicon da aplicação                                         |
+| GET      | `/service-worker.js`            | Service worker (PWA)                                         |
+
+### Subtarefas e comentários
+
+| Método | Rota                                    | Descrição                     |
+|--------|-----------------------------------------|-------------------------------|
+| POST   | `/task/<id>/subtasks`                   | Adiciona subtarefa            |
+| POST   | `/subtasks/<id>/toggle`                 | Alterna subtarefa             |
+| POST   | `/subtasks/<id>/delete`                 | Remove subtarefa              |
+| POST   | `/task/<id>/comments`                   | Adiciona comentário           |
+| POST   | `/comments/<id>/delete`                 | Remove comentário             |
 
 ### Parâmetros de consulta em `GET /tasks`
 
-| Parâmetro  | Valores                                                                 | Descrição                     |
-|------------|-------------------------------------------------------------------------|-------------------------------|
-| `status`   | `todas`, `pendentes`, `concluidas`, `atrasadas`, `hoje`                 | Filtro por status             |
-| `priority` | `todas`, `alta`, `media`, `baixa`                                       | Filtro por prioridade         |
-| `tag`      | nome da tag                                                             | Filtro por etiqueta           |
-| `search`   | texto                                                                   | Busca em título/descrição     |
-| `sort`     | `created_desc`, `created_asc`, `due_asc`, `due_desc`, `priority_desc`   | Ordenação                     |
-| `page`     | inteiro                                                                 | Página da listagem (8 itens)  |
-| `lang`     | `pt`, `en`                                                              | Idioma da interface           |
+| Parâmetro       | Valores                                                                 | Descrição                     |
+|-----------------|-------------------------------------------------------------------------|-------------------------------|
+| `status`        | `todas`, `pendentes`, `em_andamento`, `concluidas`, `atrasadas`, `hoje` | Filtro por status             |
+| `priority`      | `todas`, `alta`, `media`, `baixa`                                       | Filtro por prioridade         |
+| `tag`           | nome da tag                                                             | Filtro por etiqueta           |
+| `search`        | texto                                                                   | Busca em título/descrição     |
+| `sort`          | `created_desc`, `created_asc`, `due_asc`, `due_desc`, `priority_desc`, `urgency` | Ordenação          |
+| `due_from`      | `YYYY-MM-DD`                                                            | Prazo inicial                 |
+| `due_to`        | `YYYY-MM-DD`                                                            | Prazo final                   |
+| `has_attachment`| `1`, `0`                                                                | Com/sem anexos                |
+| `no_due`        | `1`                                                                     | Apenas sem prazo              |
+| `recurrence`    | `todas`, `nenhuma`, `diaria`, `semanal`, `mensal`                       | Filtro por recorrência        |
+| `page`          | inteiro                                                                 | Página da listagem (8 itens)  |
+| `lang`          | `pt`, `en`                                                              | Idioma da interface           |
 
 ### API (JSON)
 
-| Método | Rota                | Descrição                                          |
-|--------|---------------------|----------------------------------------------------|
-| GET    | `/api/tasks`        | Retorna todas as tarefas                           |
-| POST   | `/api/tasks`        | Cria uma tarefa (201; 400 em dados inválidos)      |
-| GET    | `/api/tasks/<id>`   | Retorna uma tarefa (404 se não existir)            |
-| PUT    | `/api/tasks/<id>`   | Atualiza campos de uma tarefa                      |
-| DELETE | `/api/tasks/<id>`   | Exclui a tarefa                                    |
-| POST   | `/api/ai/chat`      | Conversa com o assistente (campos `message` e `history` opcional) |
-| POST   | `/api/ai/chat/clear`| Limpa o histórico da conversa                      |
-| POST   | `/api/ai/suggest`   | Sugestão local de prioridade, prazo, tags e subtarefas |
+| Método | Rota                     | Descrição                                                        |
+|--------|--------------------------|------------------------------------------------------------------|
+| GET    | `/api/tasks`             | Lista tarefas (aceita os mesmos filtros de `/tasks` e paginação) |
+| POST   | `/api/tasks`             | Cria uma tarefa (201; 400 em dados inválidos)                    |
+| GET    | `/api/tasks/<id>`        | Retorna uma tarefa (404 se não existir)                          |
+| PUT    | `/api/tasks/<id>`        | Atualiza campos de uma tarefa                                    |
+| PATCH  | `/api/tasks/<id>`        | Atualização parcial de campos                                    |
+| DELETE | `/api/tasks/<id>`        | Exclui a tarefa                                                  |
+| POST   | `/api/tasks/bulk`        | Ação em lote (`ids`, `action`, `priority`)                       |
+| GET    | `/api/notifications`     | Últimas notificações                                             |
+| GET    | `/api/command-palette`   | Busca usada pela paleta de comandos (`?q=...`)                   |
+| POST   | `/api/focus`             | Registra sessão de foco (`minutes`, `kind`, `task_id`)           |
+| POST   | `/api/ai/chat`           | Conversa com o assistente (`message`, `history` opcional)        |
+| POST   | `/api/ai/chat/clear`     | Limpa o histórico da conversa                                    |
+| POST   | `/api/ai/suggest`        | Sugestão local de prioridade, prazo, tags e subtarefas           |
 
 Exemplo de resposta:
 
@@ -188,7 +256,8 @@ Exemplo de resposta:
       "tags": ["estudo"],
       "attachments": [
         { "id": 1, "filename": "nota.txt", "url": "/uploads/abc123_nota.txt" }
-      ]
+      ],
+      "subtasks": [{ "id": 1, "title": "Ler capítulo", "done": false }]
     }
   ]
 }
@@ -202,46 +271,49 @@ curl -X POST http://localhost:5000/api/tasks \
   -d '{"title": "Estudar Flask", "priority": "alta", "tags": ["estudo"]}'
 ```
 
+Com `API_TOKEN` configurado:
+
+```bash
+curl -H "X-API-Token: seu-token" http://localhost:5000/api/tasks
+```
+
 ## Modelo de dados
 
 ### `Task`
 
-| Campo         | Tipo          | Obrigatório | Padrão      | Descrição                       |
-|---------------|---------------|-------------|-------------|---------------------------------|
-| `id`          | Integer (PK)  | Sim         | —           | Identificador único             |
-| `title`       | String(200)   | Sim         | —           | Título da tarefa                |
-| `description` | Text          | Não         | `""`        | Descrição detalhada             |
-| `priority`    | String(10)    | Sim         | `media`     | `alta`, `media` ou `baixa`      |
-| `status`      | String(10)    | Sim         | `pendente`  | `pendente` ou `concluida`       |
-| `due_date`    | Date          | Não         | `NULL`      | Prazo limite                    |
-| `created_at`  | DateTime      | Sim         | agora       | Data de criação                 |
-| `updated_at`  | DateTime      | Sim         | agora       | Data da última atualização      |
+| Campo         | Tipo          | Obrigatório | Padrão      | Descrição                                  |
+|---------------|---------------|-------------|-------------|--------------------------------------------|
+| `id`          | Integer (PK)  | Sim         | —           | Identificador único                        |
+| `title`       | String(200)   | Sim         | —           | Título da tarefa                           |
+| `description` | Text          | Não         | `""`        | Descrição detalhada                        |
+| `priority`    | String(10)    | Sim         | `media`     | `alta`, `media` ou `baixa`                 |
+| `status`      | String(15)    | Sim         | `pendente`  | `pendente`, `em_andamento` ou `concluida`  |
+| `recurrence`  | String(10)    | Sim         | `nenhuma`   | `nenhuma`, `diaria`, `semanal` ou `mensal` |
+| `due_date`    | Date          | Não         | `NULL`      | Prazo limite                               |
+| `created_at`  | DateTime      | Sim         | agora       | Data de criação                            |
+| `updated_at`  | DateTime      | Sim         | agora       | Data da última atualização                 |
 
 **Propriedades calculadas**
 
 - `is_overdue` — `True` se o prazo é anterior a hoje e a tarefa não está concluída.
 - `is_due_today` — `True` se o prazo é hoje e a tarefa não está concluída.
+- `subtask_progress` — `total`, `done` e `percent` das subtarefas.
+- `urgency_score` — pontuação usada para sugerir a próxima tarefa (prioridade + prazo).
 
-### `Tag`
+Relações: `tags` (N:N via `task_tags`), `attachments`, `subtasks`, `comments`, `activities` e `focus_sessions` (1:N, cascata onde aplicável).
 
-| Campo  | Tipo            | Descrição                          |
-|--------|-----------------|------------------------------------|
-| `id`   | Integer (PK)    | Identificador único                |
-| `name` | String(60)      | Nome único da etiqueta             |
+### Outras tabelas
 
-Relação **N:N** com `Task` (tabela associativa `task_tags`).
-
-### `Attachment`
-
-| Campo         | Tipo           | Descrição                                   |
-|---------------|----------------|---------------------------------------------|
-| `id`          | Integer (PK)   | Identificador único                         |
-| `task_id`     | FK → `tasks`   | Tarefa associada                            |
-| `filename`    | String(255)    | Nome original do arquivo                    |
-| `stored_name` | String(255)    | Nome único no disco (prefixo UUID)          |
-| `created_at`  | DateTime       | Data do upload                              |
-
-Relação **N:1** com `Task` (remoção em cascata).
+| Tabela            | Campos principais                                                                 | Descrição                                      |
+|-------------------|-----------------------------------------------------------------------------------|------------------------------------------------|
+| `tags`            | `id`, `name` (único)                                                              | Etiquetas reutilizáveis                        |
+| `users`           | `id`, `username` (único), `password_hash`, `created_at`                          | Usuários (autenticação opcional)               |
+| `attachments`     | `id`, `task_id`, `filename`, `stored_name`, `created_at`                          | Arquivos anexados                              |
+| `subtasks`        | `id`, `task_id`, `title`, `done`, `created_at`                                    | Checklist da tarefa                            |
+| `comments`        | `id`, `task_id`, `author`, `body`, `created_at`                                   | Comentários                                    |
+| `activities`      | `id`, `task_id`, `action`, `detail`, `created_at`                                 | Histórico de alterações                        |
+| `notifications`   | `id`, `message`, `kind`, `read`, `created_at`                                     | Alertas in-app                                 |
+| `focus_sessions`  | `id`, `task_id`, `minutes`, `kind` (`focus`/`break`), `completed`, `created_at`   | Sessões do Pomodoro                            |
 
 ## Anexos
 
@@ -250,12 +322,21 @@ Relação **N:1** com `Task` (remoção em cascata).
 - Arquivos são salvos em `uploads/` com um prefixo UUID e baixados por `/uploads/<stored_name>`.
 - A remoção de um anexo (`/attachments/<id>/delete`) apaga também o arquivo do disco.
 
-## Notificações e lembretes
+## Notificações, lembretes e automação
 
 - **Atrasadas** (`/notify/overdue`): envia a lista de tarefas com prazo vencido e não concluídas.
 - **Lembretes** (`/reminders`): envia tarefas que vencem em até `days` dias **e** as atrasadas.
+- **In-app** (`/notifications`): alertas de atraso/prazo próximo criados no máximo uma vez por dia, com contador de não lidas no menu.
+- **Automação opcional**: com `AUTO_REMINDERS=1`, o app dispara lembretes automaticamente no máximo a cada `AUTO_REMINDERS_MINUTES` (mínimo efetivo de 5 minutos), usando `REMINDER_DAYS_BEFORE`. É uma automação best-effort no processo web; para agendamento robusto em produção, use um cron/worker externo.
 - Com `MAIL_MODE=console` (padrão), o conteúdo é impresso no terminal — útil para desenvolvimento.
 - Com `MAIL_MODE=smtp`, o envio é feito via SMTP (com suporte opcional a TLS e autenticação).
+
+## Kanban, paleta de comandos e PWA
+
+- **Kanban**: `/kanban` mostra três colunas por status. Arraste um cartão para outra coluna (ou use o seletor no cartão) para atualizar o status; a contagem das colunas é ajustada na hora.
+- **Paleta de comandos**: `Ctrl+K` / `Cmd+K` abre a busca global; `/` também abre quando o foco não está em um campo de texto. Use ↑/↓ para navegar, Enter para abrir e Esc para fechar.
+- **Insights e foco**: os gráficos e indicadores são calculados no servidor; sessões do Pomodoro são enviadas por `/api/focus` e consolidadas em `/insights`.
+- **PWA**: `static/manifest.webmanifest` + `static/service-worker.js` permitem instalar o app e navegar offline usando o cache. Recursos dinâmicos (API, envio de e-mail) ainda exigem conexão.
 
 ## Assistente IA
 
@@ -288,10 +369,11 @@ systemctl --user restart task-manager.service
 
 ## Tema, layout e acessibilidade
 
-- **Tema claro/escuro** com alternância no topbar e preferência salva em `localStorage`.
+- **Tema claro/escuro** com alternância no topbar e preferência salva em `localStorage` (aplicada antes do CSS para evitar flash).
 - **Sidebar colapsável** com estado persistente.
 - **Breadcrumbs** nas páginas internas e **mensagens flash** dispensáveis (auto-ocultam após 4s).
-- **Skip link**, foco visível e atributos ARIA para navegação acessível.
+- **Skip link**, foco visível, atributos ARIA, `aria-live` e suporte a `prefers-reduced-motion`.
+- **Atalhos de teclado** na paleta de comandos (Ctrl+K / Cmd+K, `/`, Esc, setas e Enter).
 
 ## Apresentação (slides)
 
@@ -320,11 +402,14 @@ Cobertura atual (**24 testes**): render da home, criação/listagem, validação
 
 - O `SECRET_KEY` é gerado aleatoriamente a cada execução (sessões são reiniciadas). Defina `SECRET_KEY` para sessões persistentes.
 - A aplicação roda em modo `debug=True` por padrão ao executar `app.py`. Para produção, desative o modo debug e use um servidor WSGI (ex.: Gunicorn).
-- O banco SQLite fica em `instance/tasks.db` e os anexos em `uploads/`.
+- O banco SQLite fica em `instance/tasks.db` e os anexos em `uploads/`; o schema é criado/gatilho de forma leve na primeira requisição (`ensure_schema`).
+- A PWA requer `localhost` ou HTTPS para registrar o service worker.
+- Não há build step nem dependências JavaScript: o front-end usa CSS e JS vanilla servidos diretamente pelo Flask.
 
 ## Melhorias futuras sugeridas
 
-- [ ] Autenticação de usuários
-- [ ] Testes para tags, anexos, lembretes e notificações
-- [ ] Migrações de banco (ex.: Flask-Migrate)
-- [ ] Agendador para envio automático de lembretes
+- [ ] Autenticação multi-usuário com papéis/permissões
+- [ ] Testes automatizados para Kanban, insights, Pomodoro, PWA e notificações
+- [ ] Migrações de banco formais (ex.: Flask-Migrate)
+- [ ] Agendador externo (cron/worker) para lembretes em produção
+- [ ] Limpeza do CSS legado (overrides históricos) e consolidação dos tokens de design

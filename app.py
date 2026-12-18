@@ -28,6 +28,9 @@ SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "0").lower() not in ("0", "false", "no")
 NOTIFY_EMAIL = os.environ.get("NOTIFY_EMAIL", SMTP_USERNAME or "admin@localhost")
 MAIL_MODE = os.environ.get("MAIL_MODE", "console").lower()
+AUTO_REMINDERS = os.environ.get("AUTO_REMINDERS", "0").lower() not in ("0", "false", "no")
+AUTO_REMINDERS_MINUTES = int(os.environ.get("AUTO_REMINDERS_MINUTES", "60") or 60)
+REMINDER_DAYS_BEFORE = int(os.environ.get("REMINDER_DAYS_BEFORE", "1") or 1)
 
 db = SQLAlchemy(app)
 
@@ -388,6 +391,18 @@ class Notification(db.Model):
     kind = db.Column(db.String(30), default="info")
     read = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.now)
+
+
+class FocusSession(db.Model):
+    __tablename__ = "focus_sessions"
+    id = db.Column(db.Integer, primary_key=True)
+    task_id = db.Column(db.Integer, db.ForeignKey("tasks.id"), nullable=True)
+    minutes = db.Column(db.Integer, nullable=False, default=25)
+    kind = db.Column(db.String(20), default="focus")  # focus/break
+    completed = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.now)
+
+    task = db.relationship("Task", backref=db.backref("focus_sessions", lazy="dynamic"))
 
 
 class Task(db.Model):
@@ -1514,6 +1529,135 @@ def delete_comment(comment_id):
     return redirect(request.referrer or url_for("task_detail", task_id=tid))
 
 
+@app.route("/kanban")
+@login_required
+def kanban():
+    tasks_q = Task.query.order_by(Task.due_date.asc().nullslast(), Task.created_at.desc()).all()
+    columns = {"pendente": [], "em_andamento": [], "concluida": []}
+    for task in tasks_q:
+        columns.setdefault(task.status, []).append(task)
+    stats = task_stats()
+    return render_template("kanban.html", columns=columns, **stats)
+
+
+@app.route("/kanban/move/<int:task_id>", methods=["POST"])
+@login_required
+def kanban_move(task_id):
+    task = Task.query.get_or_404(task_id)
+    status = request.form.get("status") or (request.get_json(silent=True) or {}).get("status")
+    if status not in VALID_STATUSES:
+        if request.is_json or request.headers.get("X-Requested-With") == "fetch":
+            return jsonify({"error": "invalid status"}), 400
+        flash(t("flash.invalid_status"), "error")
+        return redirect(url_for("kanban"))
+    old = task.status
+    task.status = status
+    task.updated_at = datetime.now()
+    log_activity(task.id, "status_changed", f"{old} -> {status}")
+    if status == "concluida":
+        maybe_create_recurrence(task)
+    db.session.commit()
+    if request.is_json or request.headers.get("X-Requested-With") == "fetch":
+        return jsonify({"ok": True, "id": task.id, "status": status})
+    flash(t("kanban.moved"), "success")
+    return redirect(url_for("kanban"))
+
+
+@app.route("/insights")
+@login_required
+def insights():
+    today = date.today()
+    start_7 = today - timedelta(days=6)
+    stats = task_stats()
+    total = stats["total"] or 0
+    completion_rate = int((stats["done"] / total) * 100) if total else 0
+
+    # completed per day (last 7)
+    completed_rows = db.session.query(
+        db.func.date(Task.updated_at), db.func.count(Task.id)
+    ).filter(Task.status == "concluida", db.func.date(Task.updated_at) >= start_7.isoformat()).group_by(db.func.date(Task.updated_at)).all()
+    created_rows = db.session.query(
+        db.func.date(Task.created_at), db.func.count(Task.id)
+    ).filter(db.func.date(Task.created_at) >= start_7.isoformat()).group_by(db.func.date(Task.created_at)).all()
+    completed_map = {str(k): v for k, v in completed_rows}
+    created_map = {str(k): v for k, v in created_rows}
+    days = []
+    for i in range(7):
+        d = start_7 + timedelta(days=i)
+        key = d.isoformat()
+        days.append({"label": d.strftime("%d/%m"), "key": key, "completed": completed_map.get(key, 0), "created": created_map.get(key, 0)})
+    completed_7d = sum(d["completed"] for d in days)
+    created_7d = sum(d["created"] for d in days)
+    max_day = max([max(d["completed"], d["created"]) for d in days] + [1])
+
+    # by priority / status
+    priority_data = []
+    for p in VALID_PRIORITIES:
+        count = Task.query.filter_by(priority=p).count()
+        priority_data.append({"key": p, "count": count, "pct": int((count * 100 / total)) if total else 0})
+    status_data = []
+    for s in VALID_STATUSES:
+        count = Task.query.filter_by(status=s).count()
+        status_data.append({"key": s, "count": count, "pct": int((count * 100 / total)) if total else 0})
+
+    # top tags
+    tag_rows = db.session.query(Tag.name, db.func.count(task_tags.c.task_id)).join(task_tags, Tag.id == task_tags.c.tag_id).group_by(Tag.id).order_by(db.func.count(task_tags.c.task_id).desc()).limit(6).all()
+    max_tag = max([c for _, c in tag_rows] + [1])
+    top_tags = [{"name": n, "count": c, "pct": int(c * 100 / max_tag)} for n, c in tag_rows]
+
+    # focus sessions
+    focus_minutes = db.session.query(db.func.coalesce(db.func.sum(FocusSession.minutes), 0)).filter(FocusSession.kind == "focus").scalar() or 0
+    focus_today = db.session.query(db.func.coalesce(db.func.sum(FocusSession.minutes), 0)).filter(FocusSession.kind == "focus", db.func.date(FocusSession.created_at) == today.isoformat()).scalar() or 0
+    focus_sessions_count = FocusSession.query.filter_by(kind="focus").count()
+
+    # active streak (days in last 7 with any completion)
+    streak = sum(1 for d in days if d["completed"] > 0)
+
+    return render_template("insights.html", stats=stats, completion_rate=completion_rate,
+                           days=days, completed_7d=completed_7d, created_7d=created_7d, max_day=max_day,
+                           priority_data=priority_data, status_data=status_data, top_tags=top_tags,
+                           focus_minutes=int(focus_minutes), focus_today=int(focus_today),
+                           focus_sessions_count=focus_sessions_count, streak=streak)
+
+
+@app.route("/api/command-palette")
+@login_required
+def api_command_palette():
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify({"tasks": []})
+    like = f"%{q}%"
+    tasks_q = Task.query.filter(db.or_(Task.title.ilike(like), Task.description.ilike(like))).order_by(Task.updated_at.desc()).limit(8).all()
+    return jsonify({"tasks": [{"id": t.id, "title": t.title, "status": t.status, "priority": t.priority, "url": url_for('task_detail', task_id=t.id)} for t in tasks_q]})
+
+
+@app.route("/api/focus", methods=["POST"])
+@login_required
+def api_focus_log():
+    data = request.get_json(silent=True) or {}
+    minutes = parse_int(data.get("minutes"), 25) or 25
+    minutes = max(1, min(minutes, 180))
+    kind = data.get("kind") if data.get("kind") in ("focus", "break") else "focus"
+    task_id = parse_int(data.get("task_id"))
+    task = db.session.get(Task, task_id) if task_id else None
+    session_row = FocusSession(task_id=task.id if task else None, minutes=minutes, kind=kind, completed=True)
+    db.session.add(session_row)
+    if task:
+        log_activity(task.id, "focus_session", f"{minutes} min ({kind})")
+    db.session.commit()
+    today = date.today()
+    focus_today = db.session.query(db.func.coalesce(db.func.sum(FocusSession.minutes), 0)).filter(FocusSession.kind == "focus", db.func.date(FocusSession.created_at) == today.isoformat()).scalar() or 0
+    return jsonify({"ok": True, "focus_today": int(focus_today)})
+
+
+@app.route("/service-worker.js")
+def service_worker():
+    response = send_from_directory(app.static_folder, "service-worker.js", mimetype="application/javascript")
+    response.headers["Cache-Control"] = "no-cache"
+    response.headers["Service-Worker-Allowed"] = "/"
+    return response
+
+
 @app.route("/calendar")
 @login_required
 def calendar_view():
@@ -1912,11 +2056,14 @@ def send_reminder_emails(days_before=1):
 @login_required
 def reminders():
     if request.method == "POST":
-        days = request.form.get("days", 1, type=int) or 1
+        days = request.form.get("days", 1, type=int)
+        if days is None:
+            days = REMINDER_DAYS_BEFORE
         ok, message = send_reminder_emails(days)
         flash(message, "success" if ok else "error")
         return redirect(url_for("reminders"))
-    return render_template("reminders.html", mail_mode=os.environ.get("MAIL_MODE", "console").lower())
+    return render_template("reminders.html", mail_mode=os.environ.get("MAIL_MODE", "console").lower(),
+                           auto_reminders=AUTO_REMINDERS, auto_reminders_minutes=AUTO_REMINDERS_MINUTES)
 
 
 def generate_due_notifications():
@@ -1943,6 +2090,24 @@ def generate_due_notifications():
     return created
 
 
+def maybe_run_auto_reminders():
+    """Optional background-safe automatic reminders. Runs at most once per interval."""
+    if not AUTO_REMINDERS:
+        return
+    now = datetime.now()
+    last = app.config.get("_LAST_AUTO_REMINDER_AT")
+    interval = timedelta(minutes=max(5, AUTO_REMINDERS_MINUTES))
+    if last and (now - last) < interval:
+        return
+    # mark first to avoid duplicate sends under concurrent requests
+    app.config["_LAST_AUTO_REMINDER_AT"] = now
+    try:
+        send_reminder_emails(REMINDER_DAYS_BEFORE)
+    except Exception:
+        # don't break requests because of reminder transport issues
+        pass
+
+
 @app.before_request
 def ensure_db_and_notifications():
     # run lightweight setup once per process
@@ -1955,6 +2120,7 @@ def ensure_db_and_notifications():
         return
     try:
         generate_due_notifications()
+        maybe_run_auto_reminders()
     except Exception:
         db.session.rollback()
 

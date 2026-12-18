@@ -8,6 +8,8 @@
     <p class="page-sub">{{ t('tasks.sub') }}</p>
   </div>
   <div class="page-head-actions">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('kanban') }}">{{ t('nav.kanban') }}</a>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('insights') }}">{{ t('nav.insights') }}</a>
     <a class="btn btn-ghost btn-sm" href="{{ url_for('export_csv', **request.args.to_dict()) }}">{{ t('export.csv') }}</a>
     <a class="btn btn-ghost btn-sm" href="{{ url_for('export_json', **request.args.to_dict()) }}">{{ t('export.json') }}</a>
   </div>
