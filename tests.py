@@ -103,9 +103,9 @@ class TaskManagerTestCase(unittest.TestCase):
 
     def test_language_switch(self):
         en = self.client.get("/?lang=en").get_data(as_text=True)
-        self.assertIn("Organize your day with clarity", en)
+        self.assertIn("Organize your tasks.", en)
         pt = self.client.get("/?lang=pt").get_data(as_text=True)
-        self.assertIn("Organize o seu dia", pt)
+        self.assertIn("Organize suas tarefas.", pt)
 
     def test_api_list_empty(self):
         response = self.client.get("/api/tasks")
