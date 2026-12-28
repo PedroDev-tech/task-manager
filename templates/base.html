@@ -16,47 +16,90 @@
             var saved = localStorage.getItem('theme');
             if (!saved) saved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
             document.documentElement.setAttribute('data-theme', saved);
-            if (localStorage.getItem('sidebar') === 'hidden') document.documentElement.setAttribute('data-sidebar', 'hidden');
+            var isMobile = window.matchMedia('(max-width: 900px)').matches;
+            var sidebar = localStorage.getItem('sidebar');
+            document.documentElement.setAttribute('data-sidebar', isMobile ? 'hidden' : (sidebar === 'hidden' ? 'hidden' : 'visible'));
         })();
     </script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=48">
+    <style>
+        /* Critical shell state: desktop hidden means no reserved sidebar column. */
+        @media (min-width: 901px) {
+            html[data-sidebar="hidden"] .app > .sidebar {
+                display: none !important;
+                width: 0 !important;
+                min-width: 0 !important;
+                max-width: 0 !important;
+                flex: 0 0 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: 0 !important;
+            }
+        }
+    </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=54">
 </head>
 <body>
-    <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
+    <a href="#main-content" class="skip-link">{{ 'Pular para o conteúdo' if lang == 'pt' else 'Skip to content' }}</a>
     {% set is_home = request.endpoint == 'index' %}
     {% set is_login = request.endpoint == 'login' %}
     {% macro brand_mark() %}
     <span class="brand-mark"><img src="{{ url_for('static', filename='task-manager-logo.png') }}?v=31" alt="" aria-hidden="true"></span>
     {% endmacro %}
+    {% macro nav_icon(name) %}
+    <span class="nav-icon" aria-hidden="true">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        {% if name == 'home' %}<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>
+        {% elif name == 'all' %}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/>
+        {% elif name == 'pending' %}<circle cx="12" cy="12" r="8"/>
+        {% elif name == 'progress' %}<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16"/>
+        {% elif name == 'done' %}<circle cx="12" cy="12" r="8"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/>
+        {% elif name == 'kanban' %}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>
+        {% elif name == 'calendar' %}<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>
+        {% elif name == 'insights' %}<path d="M4 20h16"/><path d="M7 20v-6M12 20V7M17 20v-9"/>
+        {% elif name == 'ai' %}<path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3z"/><path d="M18 16v3M16.5 17.5h3"/>
+        {% elif name == 'reminders' %}<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>
+        {% elif name == 'notifications' %}<path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 6h16s-2-1-2-6"/><path d="M10 19a2 2 0 0 0 4 0"/>
+        {% elif name == 'alert' %}<circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16h.01"/>
+        {% elif name == 'user' %}<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>
+        {% elif name == 'logout' %}<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M16 16l4-4-4-4M20 12H10"/>
+        {% elif name == 'login' %}<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="m8 16-4-4 4-4M4 12h10"/>
+        {% endif %}
+      </svg>
+    </span>
+    {% endmacro %}
     <div class="app {{ 'app-landing' if is_home }} {{ 'app-login' if is_login }}">
         {% if not is_home %}
+        <button type="button" class="sidebar-backdrop" id="sidebarBackdrop" aria-label="{{ t('sidebar.toggle') }}" tabindex="-1"></button>
         <aside class="sidebar">
-            <a href="{{ url_for('index') }}" class="brand">{{ brand_mark() }}<span class="brand-text">Task Manager</span></a>
+            <a href="{{ url_for('index') }}" class="brand" title="Task Manager">{{ brand_mark() }}<span class="brand-text">Task Manager</span></a>
             {% set qs = {'status': request.args.get('status','todas'), 'priority': request.args.get('priority','todas'), 'search': request.args.get('search',''), 'sort': request.args.get('sort','created_desc'), 'tag': request.args.get('tag','')} %}
-            <nav class="side-nav" aria-label="Navegação principal">
+            <nav class="side-nav" aria-label="{{ 'Navegação principal' if lang == 'pt' else 'Main navigation' }}">
                 <span class="side-nav-title">{{ t('menu') }}</span>
-                <a href="{{ url_for('index') }}" class="nav-link {{ 'active' if request.endpoint == 'index' }}"><span class="nav-icon">⌂</span> {{ t('nav.home') }}</a>
-                <a href="{{ url_for('tasks', **qs) }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status','todas') == 'todas' }}"><span class="nav-icon">◧</span> {{ t('nav.all') }}</a>
-                <a href="{{ url_for('tasks', status='pendentes') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'pendentes' }}"><span class="nav-icon">○</span> {{ t('nav.pending') }}</a>
-                <a href="{{ url_for('tasks', status='em_andamento') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'em_andamento' }}"><span class="nav-icon">◔</span> {{ t('status.in_progress') }}</a>
-                <a href="{{ url_for('tasks', status='concluidas') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'concluidas' }}"><span class="nav-icon">✓</span> {{ t('nav.done') }}</a>
-                <a href="{{ url_for('kanban') }}" class="nav-link {{ 'active' if request.endpoint == 'kanban' }}"><span class="nav-icon">▥</span> {{ t('nav.kanban') }}</a>
-                <a href="{{ url_for('calendar_view') }}" class="nav-link {{ 'active' if request.endpoint == 'calendar_view' }}"><span class="nav-icon">▦</span> {{ t('nav.calendar') }}</a>
-                <a href="{{ url_for('insights') }}" class="nav-link {{ 'active' if request.endpoint == 'insights' }}"><span class="nav-icon">◔</span> {{ t('nav.insights') }}</a>
-                <a href="{{ url_for('ai_chat') }}" class="nav-link {{ 'active' if request.endpoint == 'ai_chat' }}"><span class="nav-icon">✦</span> {{ t('nav.ai') }}</a>
-                <a href="{{ url_for('reminders') }}" class="nav-link {{ 'active' if request.endpoint == 'reminders' }}"><span class="nav-icon">✉</span> {{ t('nav.reminders') }}</a>
-                <a href="{{ url_for('notifications') }}" class="nav-link {{ 'active' if request.endpoint == 'notifications' }}"><span class="nav-icon">🔔</span> {{ t('nav.notifications') }} {% if unread_notifications %}<span class="nav-badge">{{ unread_notifications }}</span>{% endif %}</a>
+                <a href="{{ url_for('index') }}" class="nav-link {{ 'active' if request.endpoint == 'index' }}" title="{{ t('nav.home') }}">{{ nav_icon('home') }}<span class="nav-label">{{ t('nav.home') }}</span></a>
+                <a href="{{ url_for('tasks', **qs) }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status','todas') == 'todas' }}" title="{{ t('nav.all') }}">{{ nav_icon('all') }}<span class="nav-label">{{ t('nav.all') }}</span></a>
+                <a href="{{ url_for('tasks', status='pendentes') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'pendentes' }}" title="{{ t('nav.pending') }}">{{ nav_icon('pending') }}<span class="nav-label">{{ t('nav.pending') }}</span></a>
+                <a href="{{ url_for('tasks', status='em_andamento') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'em_andamento' }}" title="{{ t('status.in_progress') }}">{{ nav_icon('progress') }}<span class="nav-label">{{ t('status.in_progress') }}</span></a>
+                <a href="{{ url_for('tasks', status='concluidas') }}" class="nav-link {{ 'active' if request.endpoint == 'tasks' and request.args.get('status') == 'concluidas' }}" title="{{ t('nav.done') }}">{{ nav_icon('done') }}<span class="nav-label">{{ t('nav.done') }}</span></a>
+                <div class="side-nav-divider" role="separator"></div>
+                <span class="side-nav-title">{{ 'Espaço de trabalho' if lang == 'pt' else 'Workspace' }}</span>
+                <a href="{{ url_for('kanban') }}" class="nav-link {{ 'active' if request.endpoint == 'kanban' }}" title="{{ t('nav.kanban') }}">{{ nav_icon('kanban') }}<span class="nav-label">{{ t('nav.kanban') }}</span></a>
+                <a href="{{ url_for('calendar_view') }}" class="nav-link {{ 'active' if request.endpoint == 'calendar_view' }}" title="{{ t('nav.calendar') }}">{{ nav_icon('calendar') }}<span class="nav-label">{{ t('nav.calendar') }}</span></a>
+                <a href="{{ url_for('insights') }}" class="nav-link {{ 'active' if request.endpoint == 'insights' }}" title="{{ t('nav.insights') }}">{{ nav_icon('insights') }}<span class="nav-label">{{ t('nav.insights') }}</span></a>
+                <a href="{{ url_for('ai_chat') }}" class="nav-link {{ 'active' if request.endpoint == 'ai_chat' }}" title="{{ t('nav.ai') }}">{{ nav_icon('ai') }}<span class="nav-label">{{ t('nav.ai') }}</span></a>
+                <div class="side-nav-divider" role="separator"></div>
+                <a href="{{ url_for('reminders') }}" class="nav-link {{ 'active' if request.endpoint == 'reminders' }}" title="{{ t('nav.reminders') }}">{{ nav_icon('reminders') }}<span class="nav-label">{{ t('nav.reminders') }}</span></a>
+                <a href="{{ url_for('notifications') }}" class="nav-link {{ 'active' if request.endpoint == 'notifications' }}" title="{{ t('nav.notifications') }}">{{ nav_icon('notifications') }}<span class="nav-label">{{ t('nav.notifications') }}</span>{% if unread_notifications %}<span class="nav-badge">{{ unread_notifications }}</span>{% endif %}</a>
             </nav>
             <div class="sidebar-footer-wrap">
                 <form method="POST" action="{{ url_for('notify_overdue') }}" class="side-notify">
-                    <button type="submit" class="nav-link"><span class="nav-icon">!</span> {{ t('notify.overdue') }}</button>
+                    <button type="submit" class="nav-link" title="{{ t('notify.overdue') }}">{{ nav_icon('alert') }}<span class="nav-label">{{ t('notify.overdue') }}</span></button>
                 </form>
                 {% if auth_required %}
                     {% if current_user %}
-                    <div class="side-user"><span class="nav-icon">👤</span> {{ current_user.username }}</div>
-                    <a href="{{ url_for('logout') }}" class="nav-link"><span class="nav-icon">↪</span> {{ t('nav.logout') }}</a>
+                    <div class="side-user" title="{{ current_user.username }}">{{ nav_icon('user') }}<span class="user-name">{{ current_user.username }}</span></div>
+                    <a href="{{ url_for('logout') }}" class="nav-link" title="{{ t('nav.logout') }}">{{ nav_icon('logout') }}<span class="nav-label">{{ t('nav.logout') }}</span></a>
                     {% else %}
-                    <a href="{{ url_for('login') }}" class="nav-link"><span class="nav-icon">→</span> {{ t('nav.login') }}</a>
+                    <a href="{{ url_for('login') }}" class="nav-link" title="{{ t('nav.login') }}">{{ nav_icon('login') }}<span class="nav-label">{{ t('nav.login') }}</span></a>
                     {% endif %}
                 {% endif %}
             </div>
@@ -66,13 +109,28 @@
         <div class="main">
             <header class="topbar{{ ' topbar-landing' if is_home }}">
                 {% if is_home %}
-                <a href="{{ url_for('index') }}" class="brand brand-topbar">{{ brand_mark() }}<span class="brand-text">Task Manager</span></a>
+                <a href="{{ url_for('index') }}" class="brand brand-topbar" title="Task Manager">{{ brand_mark() }}<span class="brand-text">Task Manager</span></a>
+                <nav class="landing-nav-links" aria-label="{{ t('home.nav_label') }}">
+                    <a href="#landing-hero" class="active">{{ t('home.nav_home') }}</a>
+                    <a href="#landing-features">{{ t('home.nav_features') }}</a>
+                    <a href="#landing-how">{{ t('home.nav_how') }}</a>
+                    <a href="#landing-about">{{ t('home.nav_about') }}</a>
+                </nav>
+                <details class="landing-nav-mobile">
+                    <summary aria-label="{{ t('home.nav_menu') }}"><span></span><span></span><span></span></summary>
+                    <div class="landing-nav-mobile-links">
+                        <a href="#landing-hero">{{ t('home.nav_home') }}</a>
+                        <a href="#landing-features">{{ t('home.nav_features') }}</a>
+                        <a href="#landing-how">{{ t('home.nav_how') }}</a>
+                        <a href="#landing-about">{{ t('home.nav_about') }}</a>
+                    </div>
+                </details>
                 {% else %}
                 <div class="topbar-left">
-                    <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="{{ t('sidebar.toggle') }}" title="{{ t('sidebar.toggle') }}">
+                    <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="{{ t('sidebar.toggle') }}" title="{{ t('sidebar.toggle') }}" aria-expanded="true">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
                     </button>
-                    <nav class="breadcrumb" aria-label="Caminho de navegação">
+                    <nav class="breadcrumb" aria-label="{{ 'Caminho de navegação' if lang == 'pt' else 'Breadcrumb' }}">
                         <a href="{{ url_for('index') }}" class="crumb">{{ t('nav.home') }}</a>
                         {% block breadcrumb %}{% endblock %}
                     </nav>
@@ -93,7 +151,7 @@
                         <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
                         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
                     </button>
-                    {% if not is_home %}<a href="{{ url_for('create') }}" class="btn btn-primary">{{ t('nav.new_task') }}</a>{% endif %}
+                    {% if is_home %}<a href="{{ url_for('tasks') }}" class="landing-nav-cta">{{ t('home.cta_btn') }} <span aria-hidden="true">↗</span></a>{% else %}<a href="{{ url_for('create') }}" class="btn btn-primary" aria-label="{{ t('nav.new_task') }}" title="{{ t('nav.new_task') }}">{{ t('nav.new_task') }}</a>{% endif %}
                 </div>
             </header>
 
@@ -104,7 +162,7 @@
                     {% for category, message in messages %}
                     <div class="flash flash-{{ category }}">
                         <span>{{ message }}</span>
-                        <button type="button" class="flash-close" aria-label="Fechar">&times;</button>
+                        <button type="button" class="flash-close" aria-label="{{ 'Fechar' if lang == 'pt' else 'Close' }}">&times;</button>
                     </div>
                     {% endfor %}
                 </div>
@@ -145,16 +203,84 @@
             localStorage.setItem('theme', next);
         });
         var sidebarToggle = document.getElementById('sidebarToggle');
-        if (sidebarToggle) sidebarToggle.addEventListener('click', function () {
-            var root = document.documentElement;
-            var hidden = root.getAttribute('data-sidebar') === 'hidden';
-            root.setAttribute('data-sidebar', hidden ? 'visible' : 'hidden');
-            localStorage.setItem('sidebar', hidden ? 'visible' : 'hidden');
+        var sidebarBackdrop = document.getElementById('sidebarBackdrop');
+        var mqMobile = window.matchMedia('(max-width: 900px)');
+        function desktopSidebarState() { return localStorage.getItem('sidebar') === 'hidden' ? 'hidden' : 'visible'; }
+        function setSidebar(state, persist) {
+            document.documentElement.setAttribute('data-sidebar', state);
+            if (persist) localStorage.setItem('sidebar', state);
+            if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', state === 'visible' ? 'true' : 'false');
+        }
+        if (sidebarToggle) {
+            sidebarToggle.setAttribute('aria-expanded', document.documentElement.getAttribute('data-sidebar') === 'visible' ? 'true' : 'false');
+            sidebarToggle.addEventListener('click', function () {
+                var current = document.documentElement.getAttribute('data-sidebar');
+                setSidebar(current === 'visible' ? 'hidden' : 'visible', !mqMobile.matches);
+            });
+        }
+        if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', function () { setSidebar('hidden', false); });
+        document.querySelectorAll('.sidebar a, .sidebar button').forEach(function (el) {
+            el.addEventListener('click', function () { if (mqMobile.matches) setSidebar('hidden', false); });
+        });
+        function syncSidebarBreakpoint() {
+            setSidebar(mqMobile.matches ? 'hidden' : desktopSidebarState(), false);
+        }
+        if (mqMobile.addEventListener) mqMobile.addEventListener('change', syncSidebarBreakpoint);
+        else if (mqMobile.addListener) mqMobile.addListener(syncSidebarBreakpoint);
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && mqMobile.matches &&
+                document.documentElement.getAttribute('data-sidebar') === 'visible') setSidebar('hidden', false);
         });
         document.querySelectorAll('.flash-close').forEach(btn => btn.addEventListener('click', function () {
-            var el = btn.closest('.flash'); el.style.opacity = '0'; setTimeout(() => el.style.display = 'none', 300);
+            var el = btn.closest('.flash'); el.style.opacity = '0'; setTimeout(() => el.style.display = 'none', 200);
         }));
-        setTimeout(() => { document.querySelectorAll('.flash').forEach(el => { el.style.opacity = '0'; setTimeout(() => el.style.display = 'none', 300); }); }, 4000);
+        setTimeout(() => { document.querySelectorAll('.flash').forEach(el => { el.style.opacity = '0'; setTimeout(() => el.style.display = 'none', 200); }); }, 4000);
+
+        // Rótulo internacionalizável para seletores de arquivo
+        document.querySelectorAll('[data-file-picker]').forEach(function (picker) {
+            var input = picker.querySelector('input[type="file"]');
+            var nameEl = picker.querySelector('.file-picker-name');
+            if (!input || !nameEl) return;
+            var empty = picker.getAttribute('data-empty') || nameEl.textContent;
+            var multiple = picker.getAttribute('data-multiple') || '';
+            function refresh() {
+                var files = input.files || [];
+                var text = empty;
+                if (files.length === 1) text = files[0].name;
+                else if (files.length > 1) text = multiple.replace('{count}', String(files.length));
+                nameEl.textContent = text;
+                nameEl.title = text;
+                picker.classList.toggle('has-file', files.length > 0);
+            }
+            input.addEventListener('change', refresh);
+            refresh();
+        });
+
+        // Animação discreta na atualização dos indicadores numéricos
+        (function () {
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            var nodes = document.querySelectorAll('.stat-number, .insight-kpi-num, .kanban-stat-num');
+            nodes.forEach(function (el) {
+                var raw = el.textContent.trim();
+                var match = raw.match(/^(\d+(?:\.\d+)?)(.*)$/);
+                if (!match) return;
+                var target = parseFloat(match[1]);
+                var decimals = (match[1].split('.')[1] || '').length;
+                var suffix = match[2];
+                var duration = 240, start = null;
+                function frame(ts) {
+                    if (start === null) start = ts;
+                    var p = Math.min(1, (ts - start) / duration);
+                    var eased = 1 - Math.pow(1 - p, 3);
+                    el.textContent = p < 1
+                        ? (target * eased).toFixed(decimals) + suffix
+                        : raw;
+                    if (p < 1) requestAnimationFrame(frame);
+                }
+                el.textContent = (0).toFixed(decimals) + suffix;
+                requestAnimationFrame(frame);
+            });
+        })();
 
         (function () {
             var overlay = document.getElementById('cmdkOverlay');
@@ -165,7 +291,7 @@
             if (!overlay || !input) return;
             var actions = [
                 { label: {{ t('nav.new_task')|tojson }}, url: {{ url_for('create')|tojson }}, icon: '+' },
-                { label: {{ t('nav.all')|tojson }}, url: {{ url_for('tasks')|tojson }}, icon: '◧' },
+                { label: {{ t('nav.all')|tojson }}, url: {{ url_for('tasks')|tojson }}, icon: '≡' },
                 { label: {{ t('nav.kanban')|tojson }}, url: {{ url_for('kanban')|tojson }}, icon: '▥' },
                 { label: {{ t('nav.calendar')|tojson }}, url: {{ url_for('calendar_view')|tojson }}, icon: '▦' },
                 { label: {{ t('nav.insights')|tojson }}, url: {{ url_for('insights')|tojson }}, icon: '◔' },
@@ -179,15 +305,18 @@
                 var filtered = actions.filter(function (a) { return !q || a.label.toLowerCase().indexOf(q) !== -1; });
                 actionsEl.innerHTML = filtered.map(function (a) {
                     return '<a class="cmdk-item" data-url="' + a.url + '"><span class="cmdk-item-icon">' + a.icon + '</span><span class="cmdk-item-label">' + a.label + '</span></a>';
-                }).join('') || '<div class="cmdk-empty">{{ t("cmdk.no_results") }}</div>';
+                }).join('') || '<div class="cmdk-empty">' + {{ t('cmdk.no_results')|tojson }} + '</div>';
+            }
+            function esc(s) {
+                return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
             }
             function renderTasks(items, q) {
-                if (!q) { resultsEl.innerHTML = '<div class="cmdk-empty">{{ t("cmdk.type") }}</div>'; taskItems = []; return; }
+                if (!q) { resultsEl.innerHTML = '<div class="cmdk-empty">' + {{ t('cmdk.type')|tojson }} + '</div>'; taskItems = []; return; }
                 taskItems = items || [];
-                if (!taskItems.length) { resultsEl.innerHTML = '<div class="cmdk-empty">{{ t("cmdk.no_results") }}</div>'; return; }
+                if (!taskItems.length) { resultsEl.innerHTML = '<div class="cmdk-empty">' + {{ t('cmdk.no_results')|tojson }} + '</div>'; return; }
                 resultsEl.innerHTML = taskItems.map(function (t) {
                     var meta = [t.status, t.priority].filter(Boolean).join(' · ');
-                    return '<a class="cmdk-item" data-url="' + t.url + '"><span class="cmdk-item-icon">•</span><span class="cmdk-item-label">' + t.title.replace(/</g,'&lt;') + '</span><span class="cmdk-item-meta">' + meta + '</span></a>';
+                    return '<a class="cmdk-item" data-url="' + esc(t.url) + '"><span class="cmdk-item-icon">•</span><span class="cmdk-item-label">' + esc(t.title) + '</span><span class="cmdk-item-meta">' + esc(meta) + '</span></a>';
                 }).join('');
             }
             function allItems() { return Array.prototype.slice.call(overlay.querySelectorAll('.cmdk-item[data-url]')); }
@@ -240,7 +369,7 @@
 
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', function () {
-                navigator.serviceWorker.register({{ url_for('service_worker')|tojson }}, { scope: '/' }).catch(function () {});
+                navigator.serviceWorker.register({{ (url_for('service_worker') + '?v=7')|tojson }}, { scope: '/' }).catch(function () {});
             });
         }
     </script>
