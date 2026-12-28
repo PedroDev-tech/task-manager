@@ -126,12 +126,28 @@ http://localhost:5000
 
 > O banco de dados (`instance/tasks.db`) e a pasta `uploads/` são criados na primeira execução. O service worker é registrado automaticamente em navegadores compatíveis (PWA funciona melhor em `localhost` ou HTTPS).
 
+### Acesso pelo celular (mesma rede Wi-Fi)
+
+O servidor já escuta em todas as interfaces (`0.0.0.0`). Para abrir no celular:
+
+1. Conecte o celular na **mesma rede** do computador.
+2. Descubra o IP local do computador (ex.: no Linux: `hostname -I`; no Windows: `ipconfig`).
+3. No navegador do celular, acesse `http://<IP_DO_COMPUTADOR>:5000` — por exemplo, neste ambiente o IP local é `172.25.140.21`, então a URL é `http://172.25.140.21:5000`.
+4. Se não conectar, verifique o firewall do computador liberando a porta `5000` (TCP).
+
+Você pode trocar a porta/host com as variáveis `PORT` e `HOST` (ex.: `PORT=8000 python app.py`). Para uso fora da sua rede, Publique atrás de um proxy reverso/HTTPS ou use um túnel; evite expor o servidor de desenvolvimento com `debug` ligado.
+
+> Instalação/offline da PWA e câmera/geolocalização exigem `localhost` ou HTTPS. Em HTTP comum na rede local, o app funciona normalmente no navegador, mas recursos de PWA podem ficar limitados.
+
 ## Configuração (variáveis de ambiente)
 
 Defina as variáveis no ambiente da aplicação. Em uma instalação com systemd de usuário, use `~/.config/task-manager.env` (veja a seção Assistente IA).
 
 | Variável                 | Padrão                         | Descrição                                                                 |
 |--------------------------|--------------------------------|---------------------------------------------------------------------------|
+| `HOST`                   | `0.0.0.0`                      | Interface de escuta (use `0.0.0.0` para acessar pelo celular na rede)      |
+| `PORT`                   | `5000`                         | Porta do servidor                                                         |
+| `FLASK_DEBUG`            | `1`                            | Modo debug do servidor (`1`/`0`)                                          |
 | `SECRET_KEY`             | aleatória por execução         | Chave de sessão do Flask                                                  |
 | `DATABASE_URL`           | `sqlite:///tasks.db`           | URI do banco de dados                                                     |
 | `UPLOAD_FOLDER`          | `./uploads`                    | Pasta de armazenamento dos anexos                                        |
