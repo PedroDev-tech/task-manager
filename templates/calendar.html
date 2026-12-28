@@ -7,16 +7,16 @@
     <h1>{{ t('calendar.heading') }}</h1>
     <p class="page-sub">{{ t('calendar.sub') }}</p>
   </div>
-  <div class="page-head-actions">
-    <a class="btn btn-ghost btn-sm" href="{{ url_for('calendar_view', month=prev_month.strftime('%Y-%m')) }}">‹ {{ t('calendar.prev') }}</a>
-    <span class="month-label">{{ first.strftime('%B %Y') }}</span>
-    <a class="btn btn-ghost btn-sm" href="{{ url_for('calendar_view', month=next_month.strftime('%Y-%m')) }}">{{ t('calendar.next') }} ›</a>
+  <div class="page-head-actions calendar-nav" aria-label="{{ t('calendar.heading') }}">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('calendar_view', month=prev_month.strftime('%Y-%m')) }}" aria-label="{{ t('calendar.prev') }}">‹ <span class="calendar-nav-label">{{ t('calendar.prev') }}</span></a>
+    <span class="month-label">{{ t('calendar.month.' ~ first.month) }} {{ first.year }}</span>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('calendar_view', month=next_month.strftime('%Y-%m')) }}" aria-label="{{ t('calendar.next') }}"><span class="calendar-nav-label">{{ t('calendar.next') }}</span> ›</a>
   </div>
 </section>
 
 <div class="calendar-grid">
-  {% for name in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}
-  <div class="cal-weekday">{{ name }}</div>
+  {% for key in ['mon','tue','wed','thu','fri','sat','sun'] %}
+  <div class="cal-weekday">{{ t('calendar.day.' ~ key) }}</div>
   {% endfor %}
   {% for week in weeks %}
     {% for day in week %}

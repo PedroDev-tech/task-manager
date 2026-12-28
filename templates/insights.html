@@ -7,6 +7,10 @@
     <h1>{{ t('insights.heading') }}</h1>
     <p class="page-sub">{{ t('insights.sub') }}</p>
   </div>
+  <div class="page-head-actions">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('tasks') }}">{{ t('view.list') }}</a>
+    <a class="btn btn-primary btn-sm" href="{{ url_for('create') }}">{{ t('nav.new_task') }}</a>
+  </div>
 </section>
 
 <section class="insight-kpis">
@@ -85,7 +89,7 @@
       <div class="focus-summary-item"><strong>{{ focus_minutes }}</strong><span>{{ t('insights.focus_time') }} (total)</span></div>
       <div class="focus-summary-item"><strong>{{ focus_sessions_count }}</strong><span>{{ t('pomodoro.sessions') }}</span></div>
     </div>
-    <p class="page-sub" style="margin-top:.9rem;">{{ t('pomodoro.link_task') }}.</p>
+    <p class="page-sub focus-note">{{ t('pomodoro.link_task') }}.</p>
   </section>
 </div>
 {% endblock %}

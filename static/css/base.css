@@ -102,7 +102,7 @@ kbd {
 }
 
 ::selection {
-    background: rgba(168, 163, 159, 0.32);
+    background: rgba(119, 117, 114, 0.32);
     color: var(--text);
 }
 
@@ -116,24 +116,24 @@ kbd {
 }
 
 ::-webkit-scrollbar-thumb {
-    background: rgba(139, 135, 132, 0.36);
+    background: rgba(119, 117, 114, 0.36);
     border-radius: var(--radius-pill);
     border: 2px solid transparent;
     background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: rgba(139, 135, 132, 0.58);
+    background: rgba(119, 117, 114, 0.58);
     background-clip: content-box;
 }
 
 * {
-    scrollbar-color: rgba(139, 135, 132, 0.42) transparent;
+    scrollbar-color: rgba(119, 117, 114, 0.42) transparent;
     scrollbar-width: thin;
 }
 
 [data-theme="dark"] ::-webkit-scrollbar-thumb {
-    background: rgba(203, 197, 192, 0.28);
+    background: rgba(233, 231, 226, 0.28);
     background-clip: content-box;
 }
 

@@ -1,10 +1,8 @@
 /* ==========================================================================
-   Task Manager — Design Tokens
-   Identidade monocromática preservada (valores originais da paleta).
-   Nenhuma cor de destaque externa à paleta é introduzida.
+   TM — Premium Productivity Platform
+   Design tokens: grafite, off-white e estados funcionais discretos.
    ========================================================================== */
 
-/* Fonte local já presente no projeto */
 @font-face {
     font-family: 'Manrope';
     src: url('../fonts/manrope-latin-ext.woff2') format('woff2');
@@ -13,6 +11,7 @@
     font-display: swap;
     unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
+
 @font-face {
     font-family: 'Manrope';
     src: url('../fonts/manrope-latin.woff2') format('woff2');
@@ -23,112 +22,123 @@
 }
 
 :root {
-    /* --- Paleta base (valores exatos do projeto) --- */
-    --tm-parchment: #f5efe8;
-    --tm-dust: #dfd9d3;
-    --tm-silver-3: #cbc5c0;
-    --tm-silver-2: #b9b3af;
-    --tm-silver: #a8a39f;
-    --tm-rosy: #999491;
-    --tm-olive: #8b8784;
-    --tm-grey: #7e7b78;
-    --tm-graphite-2: #73706d;
-    --tm-graphite: #696663;
-    --tm-charcoal: #35312e;
-    --tm-ink-2: #2a2725;
-    --tm-ink: #1c1a19;
-    --tm-ink-edge: #151311;
-    --tm-black: #000000;
+    /* Identidade TM — paleta base escolhida */
+    --tm-bg: #111110;
+    --tm-bg-2: #191918;
+    --tm-surface: #292827;
+    --tm-graphite: #777572;
+    --tm-text: #E9E7E2;
 
-    /* --- Aliases semânticos legados (mantêm compatibilidade) --- */
-    --bright-snow: var(--tm-parchment);
-    --platinum: var(--tm-parchment);
-    --alabaster-grey: var(--tm-dust);
+    /* Aliases usados pelos módulos existentes */
+    --tm-ink-edge: var(--tm-bg);
+    --tm-ink: var(--tm-bg-2);
+    --tm-ink-2: var(--tm-surface);
+    --tm-charcoal: var(--tm-surface);
+    --tm-graphite-2: var(--tm-graphite);
+    --tm-grey: var(--tm-graphite);
+    --tm-olive: var(--tm-graphite);
+    --tm-rosy: rgba(233, 231, 226, 0.52);
+    --tm-silver: rgba(233, 231, 226, 0.62);
+    --tm-silver-2: rgba(233, 231, 226, 0.72);
+    --tm-silver-3: rgba(233, 231, 226, 0.82);
+    --tm-dust: rgba(233, 231, 226, 0.9);
+    --tm-parchment: var(--tm-text);
+    --tm-black: var(--tm-bg);
+
+    /* Compatibilidade com nomes legados */
+    --bright-snow: var(--tm-text);
+    --platinum: var(--tm-text);
+    --alabaster-grey: var(--tm-surface);
     --pale-slate: var(--tm-silver-3);
     --pale-slate-2: var(--tm-silver-2);
-    --slate-grey: var(--tm-olive);
-    --iron-grey: var(--tm-grey);
-    --gunmetal: var(--tm-graphite-2);
+    --slate-grey: var(--tm-graphite);
+    --iron-grey: var(--tm-graphite);
+    --gunmetal: var(--tm-graphite);
     --carbon-black: var(--tm-graphite);
     --deep-twilight: var(--tm-graphite);
-    --warm-ink: var(--tm-graphite-2);
+    --warm-ink: var(--tm-graphite);
     --warm-ink-deep: var(--tm-graphite);
-    --warm-black: var(--tm-graphite);
-    --black: var(--tm-graphite);
-    --white: var(--tm-parchment);
-    --danger: var(--tm-graphite);
-    --warning: var(--tm-graphite-2);
-    --success: var(--tm-grey);
-    --info: var(--tm-grey);
-    --accent: var(--tm-graphite-2);
-    --gold-border: var(--tm-silver-2);
+    --warm-black: var(--tm-bg);
+    --black: var(--tm-bg);
+    --white: var(--tm-text);
 
-    /* --- Superfícies e texto (tema claro) --- */
-    --bg: var(--tm-parchment);
+    /* Estados e destaque — neutros na interface; sem âmbar dominante */
+    --accent: #B8B5AE;
+    --accent-soft: rgba(233, 231, 226, 0.1);
+    --accent-strong: #E9E7E2;
+    --success: #7D9B82;
+    --warning: #A18B62;
+    --danger: #A87570;
+    --info: #8A969A;
+    --success-soft: rgba(125, 155, 130, 0.12);
+    --warning-soft: rgba(161, 139, 98, 0.12);
+    --danger-soft: rgba(168, 117, 112, 0.12);
+    --info-soft: rgba(138, 150, 154, 0.12);
+    --gold-border: rgba(233, 231, 226, 0.24);
+    --danger-text: var(--danger);
+    --success-text: var(--success);
+    --warning-text: var(--warning);
+
+    /* Superfícies — tema escuro é a referência principal */
+    --bg: var(--tm-bg);
     --bg-ambient:
-        radial-gradient(900px 620px at 0% 0%, rgba(223, 217, 211, 0.42), transparent 65%),
-        radial-gradient(760px 560px at 100% 100%, rgba(203, 197, 192, 0.28), transparent 62%);
-    --surface-0: var(--tm-parchment);
-    --surface-1: rgba(223, 217, 211, 0.44);
-    --surface-2: rgba(203, 197, 192, 0.42);
-    --surface-3: rgba(223, 217, 211, 0.72);
-    --surface-hover: rgba(203, 197, 192, 0.5);
-    --surface-inset: rgba(245, 239, 232, 0.68);
+        radial-gradient(900px 580px at 88% -5%, rgba(233, 231, 226, 0.055), transparent 68%),
+        radial-gradient(740px 520px at 4% 100%, rgba(119, 117, 114, 0.08), transparent 70%);
+    --surface-0: var(--tm-bg-2);
+    --surface-1: rgba(233, 231, 226, 0.045);
+    --surface-2: rgba(233, 231, 226, 0.075);
+    --surface-3: rgba(233, 231, 226, 0.11);
+    --surface-hover: rgba(233, 231, 226, 0.075);
+    --surface-inset: rgba(17, 17, 16, 0.46);
     --surface: var(--surface-0);
     --surface-soft: var(--surface-1);
-    --sidebar-bg: var(--tm-charcoal);
-    --sidebar-bg-2: var(--tm-ink-edge);
-    --topbar-bg: rgba(245, 239, 232, 0.86);
-    --bg-solid: var(--tm-parchment);
+    --bg-solid: var(--tm-bg);
+    --sidebar-bg: var(--tm-bg-2);
+    --sidebar-bg-2: var(--tm-bg);
+    --topbar-bg: rgba(25, 25, 24, 0.88);
 
-    --text: var(--tm-charcoal);
-    --text-secondary: var(--tm-graphite);
-    --text-muted: var(--tm-graphite-2);
-    --text-faint: var(--tm-olive);
-    --text-on-dark: var(--tm-parchment);
-    --text-on-dark-muted: var(--tm-dust);
+    --text: var(--tm-text);
+    --text-secondary: rgba(233, 231, 226, 0.76);
+    --text-muted: var(--tm-graphite);
+    --text-faint: rgba(119, 117, 114, 0.72);
+    --text-on-dark: var(--tm-text);
+    --text-on-dark-muted: rgba(233, 231, 226, 0.62);
 
-    /* --- Bordas, primário e sombras --- */
-    --border: rgba(105, 102, 99, 0.14);
-    --border-soft: rgba(105, 102, 99, 0.1);
-    --border-strong: rgba(105, 102, 99, 0.24);
-    --border-focus: rgba(105, 102, 99, 0.48);
-    --crumb-sep: rgba(105, 102, 99, 0.4);
+    /* Bordas, ações e foco */
+    --border: rgba(233, 231, 226, 0.12);
+    --border-soft: rgba(233, 231, 226, 0.075);
+    --border-strong: rgba(233, 231, 226, 0.22);
+    --border-focus: rgba(233, 231, 226, 0.68);
+    --crumb-sep: rgba(233, 231, 226, 0.3);
+    --primary: var(--tm-text);
+    --primary-hover: #F1EFEA;
+    --primary-text: var(--tm-bg);
+    --primary-soft: rgba(233, 231, 226, 0.1);
+    --primary-soft-hover: rgba(233, 231, 226, 0.16);
 
-    --primary: var(--tm-graphite);
-    --primary-hover: var(--tm-graphite-2);
-    --primary-text: var(--tm-parchment);
-    --primary-soft: rgba(105, 102, 99, 0.09);
-    --primary-soft-hover: rgba(105, 102, 99, 0.15);
-    --danger-text: var(--tm-graphite);
-    --success-text: var(--tm-graphite-2);
-    --warning-text: var(--tm-grey);
+    --gradient-brand: linear-gradient(145deg, var(--tm-bg) 0%, var(--tm-bg-2) 58%, var(--tm-surface) 100%);
+    --gradient-accent: linear-gradient(135deg, var(--tm-graphite) 0%, var(--tm-surface) 100%);
+    --gradient-surface: linear-gradient(145deg, rgba(233, 231, 226, 0.09), rgba(233, 231, 226, 0.025));
+    --gradient-accent-soft: linear-gradient(135deg, rgba(233, 231, 226, 0.1), rgba(233, 231, 226, 0.03));
 
-    --gradient-brand: linear-gradient(155deg, var(--tm-ink-edge) 0%, var(--tm-charcoal) 55%, var(--tm-graphite) 100%);
-    --gradient-accent: linear-gradient(135deg, var(--tm-graphite) 0%, var(--tm-graphite-2) 100%);
-    --gradient-surface: linear-gradient(160deg, rgba(245, 239, 232, 0.96) 0%, rgba(223, 217, 211, 0.52) 100%);
-    --gradient-accent-soft: linear-gradient(135deg, rgba(223, 217, 211, 0.5), rgba(203, 197, 192, 0.28));
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+    --shadow-sm: 0 8px 22px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(233, 231, 226, 0.025);
+    --shadow-md: 0 18px 42px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(233, 231, 226, 0.035);
+    --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(233, 231, 226, 0.045);
+    --focus-ring: 0 0 0 3px rgba(233, 231, 226, 0.18);
 
-    --shadow-xs: 0 1px 2px rgba(105, 102, 99, 0.06);
-    --shadow-sm: 0 1px 3px rgba(105, 102, 99, 0.08), 0 4px 12px -6px rgba(105, 102, 99, 0.1);
-    --shadow-md: 0 10px 30px -12px rgba(105, 102, 99, 0.22);
-    --shadow-lg: 0 24px 64px -20px rgba(53, 49, 46, 0.34);
-    --focus-ring: 0 0 0 3px rgba(105, 102, 99, 0.16);
-
-    /* --- Tipografia --- */
-    --font-sans: 'Manrope', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-sans: 'Manrope', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
     --text-xs: 0.74rem;
     --text-sm: 0.84rem;
-    --text-base: 0.9rem;
+    --text-base: 0.92rem;
     --text-md: 1rem;
     --text-lg: 1.35rem;
-    --text-xl: 1.95rem;
-    --text-2xl: clamp(2.1rem, 4vw, 3.15rem);
-    --leading-tight: 1.2;
+    --text-xl: 1.9rem;
+    --text-2xl: clamp(2.2rem, 4vw, 3.4rem);
+    --leading-tight: 1.18;
     --leading-normal: 1.6;
 
-    /* --- Espaçamentos --- */
     --space-1: 0.25rem;
     --space-2: 0.5rem;
     --space-3: 0.75rem;
@@ -139,69 +149,66 @@
     --space-10: 2.5rem;
     --space-12: 3rem;
 
-    /* --- Raios, transições --- */
     --radius-xs: 6px;
-    --radius-sm: 8px;
-    --radius: 12px;
-    --radius-lg: 16px;
+    --radius-sm: 9px;
+    --radius: 13px;
+    --radius-lg: 18px;
     --radius-pill: 999px;
     --dur-fast: 150ms;
     --dur: 200ms;
     --dur-slow: 240ms;
     --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
     --sidebar-width: 248px;
-    --topbar-height: 60px;
-
-    color-scheme: light;
-}
-
-[data-theme="dark"] {
-    --bg: var(--tm-ink-edge);
-    --bg-ambient:
-        radial-gradient(920px 620px at 0% 0%, rgba(105, 102, 99, 0.18), transparent 64%),
-        radial-gradient(820px 580px at 100% 100%, rgba(53, 49, 46, 0.42), transparent 62%),
-        linear-gradient(160deg, var(--tm-ink-edge) 0%, var(--tm-ink) 52%, var(--tm-ink-2) 100%);
-    --surface-0: var(--tm-ink);
-    --surface-1: var(--tm-ink-2);
-    --surface-2: var(--tm-charcoal);
-    --surface-3: rgba(53, 49, 46, 0.72);
-    --surface-hover: rgba(245, 239, 232, 0.07);
-    --surface-inset: rgba(21, 19, 17, 0.42);
-    --sidebar-bg: var(--tm-ink);
-    --sidebar-bg-2: var(--tm-ink-edge);
-    --topbar-bg: rgba(28, 26, 25, 0.84);
-    --bg-solid: var(--tm-ink);
-
-    --text: var(--tm-parchment);
-    --text-secondary: var(--tm-dust);
-    --text-muted: var(--tm-silver);
-    --text-faint: var(--tm-olive);
-
-    --border: rgba(223, 217, 211, 0.1);
-    --border-soft: rgba(223, 217, 211, 0.07);
-    --border-strong: rgba(223, 217, 211, 0.18);
-    --border-focus: rgba(203, 197, 192, 0.44);
-    --crumb-sep: rgba(223, 217, 211, 0.24);
-
-    --primary: var(--tm-dust);
-    --primary-hover: var(--tm-parchment);
-    --primary-text: var(--tm-ink);
-    --primary-soft: rgba(223, 217, 211, 0.08);
-    --primary-soft-hover: rgba(223, 217, 211, 0.14);
-    --danger-text: var(--tm-dust);
-    --success-text: var(--tm-silver-2);
-    --warning-text: var(--tm-silver);
-
-    --gradient-brand: linear-gradient(155deg, var(--tm-ink-edge) 0%, var(--tm-ink-2) 58%, var(--tm-charcoal) 100%);
-    --gradient-accent: linear-gradient(135deg, var(--tm-silver-2) 0%, var(--tm-parchment) 100%);
-    --gradient-surface: linear-gradient(160deg, var(--tm-charcoal) 0%, var(--tm-ink-2) 42%, var(--tm-ink) 100%);
-    --gradient-accent-soft: linear-gradient(135deg, rgba(223, 217, 211, 0.09), rgba(168, 163, 159, 0.06));
-
-    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
-    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.32), 0 4px 14px -6px rgba(0, 0, 0, 0.4);
-    --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
-    --shadow-lg: 0 28px 68px -20px rgba(0, 0, 0, 0.72);
-    --focus-ring: 0 0 0 3px rgba(223, 217, 211, 0.14);
+    --sidebar-rail: 72px;
+    --topbar-height: 64px;
+    --container-max: 1440px;
+    --content-max: 1320px;
 
     color-scheme: dark;
+}
+
+[data-theme="light"] {
+    --accent: var(--tm-surface);
+    --accent-soft: rgba(41, 40, 39, 0.09);
+    --accent-strong: var(--tm-surface);
+    --bg: var(--tm-text);
+    --bg-ambient:
+        radial-gradient(880px 560px at 100% 0%, rgba(119, 117, 114, 0.12), transparent 68%),
+        radial-gradient(720px 520px at 0% 100%, rgba(119, 117, 114, 0.08), transparent 70%);
+    --surface-0: rgba(233, 231, 226, 0.82);
+    --surface-1: rgba(17, 17, 16, 0.035);
+    --surface-2: rgba(17, 17, 16, 0.065);
+    --surface-3: rgba(17, 17, 16, 0.1);
+    --surface-hover: rgba(17, 17, 16, 0.055);
+    --surface-inset: rgba(17, 17, 16, 0.035);
+    --surface: var(--surface-0);
+    --surface-soft: var(--surface-1);
+    --bg-solid: var(--tm-text);
+    --sidebar-bg: var(--tm-surface);
+    --sidebar-bg-2: var(--tm-bg-2);
+    --topbar-bg: rgba(233, 231, 226, 0.9);
+
+    --text: var(--tm-surface);
+    --text-secondary: rgba(41, 40, 39, 0.76);
+    --text-muted: var(--tm-graphite);
+    --text-faint: rgba(119, 117, 114, 0.82);
+    --text-on-dark: var(--tm-text);
+    --text-on-dark-muted: rgba(233, 231, 226, 0.62);
+    --border: rgba(17, 17, 16, 0.13);
+    --border-soft: rgba(17, 17, 16, 0.075);
+    --border-strong: rgba(17, 17, 16, 0.23);
+    --border-focus: rgba(41, 40, 39, 0.58);
+    --crumb-sep: rgba(119, 117, 114, 0.55);
+    --primary: var(--tm-surface);
+    --primary-hover: var(--tm-bg-2);
+    --primary-text: var(--tm-text);
+    --primary-soft: rgba(41, 40, 39, 0.09);
+    --primary-soft-hover: rgba(41, 40, 39, 0.14);
+    --gradient-surface: linear-gradient(145deg, rgba(255, 255, 255, 0.2), rgba(17, 17, 16, 0.025));
+    --shadow-xs: 0 1px 2px rgba(17, 17, 16, 0.08);
+    --shadow-sm: 0 8px 22px rgba(17, 17, 16, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    --shadow-md: 0 18px 42px rgba(17, 17, 16, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    --shadow-lg: 0 28px 72px rgba(17, 17, 16, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    --focus-ring: 0 0 0 3px rgba(41, 40, 39, 0.16);
+    color-scheme: light;
 }

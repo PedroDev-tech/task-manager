@@ -7,9 +7,12 @@
     <h1>{{ t('notifications.heading') }}</h1>
     <p class="page-sub">{{ t('notifications.sub') }}</p>
   </div>
-  <form method="POST" action="{{ url_for('notifications_read') }}">
-    <button class="btn btn-ghost btn-sm" type="submit">{{ t('notifications.mark_read') }}</button>
-  </form>
+  <div class="page-head-actions">
+    <span class="page-count">{{ unread_notifications }} {{ t('notifications.unread') }}</span>
+    <form method="POST" action="{{ url_for('notifications_read') }}">
+      <button class="btn btn-ghost btn-sm" type="submit">{{ t('notifications.mark_read') }}</button>
+    </form>
+  </div>
 </section>
 <div class="notification-list">
   {% for n in notifications %}

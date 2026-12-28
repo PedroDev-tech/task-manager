@@ -14,7 +14,7 @@
   </div>
   <div class="detail-actions">
     <a href="{{ url_for('edit', task_id=task.id) }}" class="btn btn-ghost">{{ t('task.edit') }}</a>
-    <form method="POST" action="{{ url_for('toggle', task_id=task.id) }}" style="display:inline">
+    <form method="POST" action="{{ url_for('toggle', task_id=task.id) }}" class="inline-form">
       <button type="submit" class="btn btn-primary">{{ t('task.mark_done') if task.status != 'concluida' else t('task.reopen') }}</button>
     </form>
   </div>
@@ -36,12 +36,12 @@
       <span>{{ t('detail.updated') }} {{ task.updated_at.strftime(date_format) }}</span>
     </div>
     {% if task.tags %}
-    <div class="task-tags" style="margin-top:.8rem">
+    <div class="task-tags detail-tag-list">
       {% for tag in task.tags %}<a class="tag-chip" href="{{ url_for('tasks', tag=tag.name) }}">{{ tag.name }}</a>{% endfor %}
     </div>
     {% endif %}
 
-    <div class="status-actions" style="margin-top:1rem; display:flex; gap:.5rem; flex-wrap:wrap;">
+    <div class="status-actions">
       {% for s in ['pendente','em_andamento','concluida'] %}
       {% if s != task.status %}
       <form method="POST" action="{{ url_for('set_status', task_id=task.id, status=s) }}">
@@ -106,7 +106,7 @@
       {% for att in task.attachments %}
       <li>
         <a href="{{ url_for('uploaded_file', filename=att.stored_name) }}" target="_blank">{{ att.filename }}</a>
-        <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" style="display:inline">
+        <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" class="inline-form">
           <button type="submit" class="btn btn-sm btn-danger">x</button>
         </form>
       </li>
@@ -129,7 +129,7 @@
       <p class="page-sub">{{ t('detail.no_comments') }}</p>
       {% endfor %}
     </div>
-    <form method="POST" action="{{ url_for('add_comment', task_id=task.id) }}" class="task-form" style="margin-top:1rem;">
+    <form method="POST" action="{{ url_for('add_comment', task_id=task.id) }}" class="task-form comment-form">
       <div class="form-group"><label>{{ t('detail.author') }}</label><input name="author" value="{{ current_user.username if current_user else 'user' }}"></div>
       <div class="form-group"><label>{{ t('detail.comment') }}</label><textarea name="body" rows="3" required></textarea></div>
       <button class="btn btn-primary btn-sm" type="submit">{{ t('detail.add_comment') }}</button>
@@ -140,7 +140,7 @@
     <h3>{{ t('detail.activity') }}</h3>
     <ul class="activity-list">
       {% for a in activities %}
-      <li><span class="activity-time">{{ a.created_at.strftime(date_format) }}</span> <strong>{{ a.action }}</strong> <span class="page-sub">{{ a.detail }}</span></li>
+      <li><span class="activity-time">{{ a.created_at.strftime(date_format) }}</span> <strong>{{ t('activity.' ~ a.action) }}</strong> <span class="page-sub">{{ a.detail }}</span></li>
       {% else %}
       <li class="page-sub">{{ t('detail.no_activity') }}</li>
       {% endfor %}

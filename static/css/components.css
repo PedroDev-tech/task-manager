@@ -796,7 +796,7 @@ button.tag-chip:hover {
     align-items: flex-start;
     justify-content: center;
     padding: min(12vh, 6rem) var(--space-4) var(--space-4);
-    background: rgba(21, 19, 17, 0.56);
+    background: rgba(17, 17, 16, 0.56);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
 }
@@ -928,4 +928,218 @@ button.tag-chip:hover {
 .cmdk-footer kbd {
     margin-right: 0.2rem;
     background: var(--surface-0);
+}
+
+/* ==========================================================================
+   TM component system refinement
+   ========================================================================== */
+
+.btn {
+    min-height: 38px;
+    border-color: var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-1);
+    box-shadow: none;
+    font-weight: 650;
+}
+
+.btn:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+    transform: translateY(-1px);
+}
+
+.btn-primary {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-text);
+}
+
+.btn-primary:hover:not(:disabled) {
+    border-color: var(--primary-hover);
+    background: var(--primary-hover);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+}
+
+.btn-ghost {
+    background: transparent;
+    color: var(--text-secondary);
+}
+
+.btn-danger {
+    color: var(--danger-text);
+}
+
+.btn-sm {
+    min-height: 32px;
+    height: 32px;
+}
+
+.form-group input,
+.form-group textarea,
+.form-group select,
+.search-input,
+.ai-chat-form input,
+.kanban-move-select,
+.cal-reschedule input,
+.advanced-filters-form input,
+.advanced-filters-form select,
+.inline-add-form input {
+    border-color: var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-1);
+    color: var(--text);
+}
+
+.form-group input:hover,
+.form-group textarea:hover,
+.form-group select:hover,
+.search-input:hover {
+    border-color: var(--border-strong);
+}
+
+.form-group input:focus,
+.form-group textarea:focus,
+.form-group select:focus,
+.search-input:focus,
+.ai-chat-form input:focus,
+.kanban-move-select:focus,
+.cal-reschedule input:focus,
+.advanced-filters-form input:focus,
+.advanced-filters-form select:focus,
+.inline-add-form input:focus {
+    border-color: var(--border-focus);
+    background: var(--surface-0);
+    box-shadow: var(--focus-ring);
+}
+
+.status-pill,
+.priority-badge,
+.meta-pill,
+.tag-chip,
+.due-date {
+    border-color: var(--border);
+}
+
+.status-concluida {
+    border-color: var(--border-strong);
+    background: var(--success-soft);
+    color: var(--success-text);
+}
+
+.priority-alta {
+    border-color: var(--border-strong);
+    background: var(--warning-soft);
+    color: var(--warning-text);
+}
+
+.status-em_andamento,
+.priority-media {
+    color: var(--info);
+}
+
+.priority-baixa,
+.status-pendente {
+    color: var(--text-muted);
+}
+
+.due-date.overdue {
+    color: var(--danger-text);
+}
+
+.due-date.due-today {
+    color: var(--warning-text);
+}
+
+.toggle-btn {
+    border-color: var(--border);
+    background: var(--surface-1);
+    color: var(--text-muted);
+}
+
+.toggle-btn:hover,
+.toggle-btn.checked {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+}
+
+.progress-bar,
+.mini-bar {
+    background: var(--surface-2);
+}
+
+.progress-bar span,
+.mini-bar span {
+    background: var(--accent);
+}
+
+.progress-text,
+.mini-bar-val {
+    color: var(--text-secondary);
+}
+
+.toolbar,
+.bulk-bar,
+.empty-state {
+    border-color: var(--border);
+    background: var(--surface-0);
+    box-shadow: var(--shadow-sm);
+}
+
+.toolbar {
+    padding: var(--space-5);
+}
+
+.filter-btn.active {
+    border-color: var(--border-strong);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+}
+
+.advanced-filters {
+    border-color: var(--border-soft);
+}
+
+.page-link.active {
+    background: var(--accent);
+    color: var(--primary-text);
+}
+
+.empty-state {
+    padding: clamp(2.5rem, 7vw, 5rem) var(--space-6);
+}
+
+.file-picker {
+    border-color: var(--border);
+    background: var(--surface-1);
+}
+
+.file-picker-btn {
+    border-color: var(--border);
+    background: var(--surface-2);
+    color: var(--text-secondary);
+}
+
+.cmdk-trigger {
+    border-color: var(--border);
+    background: var(--surface-1);
+    color: var(--text-secondary);
+}
+
+.cmdk-trigger:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+    color: var(--text);
+}
+
+.cmdk-dialog {
+    border-color: var(--border-strong);
+    background: var(--surface-0);
+    box-shadow: var(--shadow-lg);
+}
+
+.cmdk-item.active {
+    border-color: var(--border);
+    background: var(--accent-soft);
 }

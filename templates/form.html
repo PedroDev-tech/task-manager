@@ -7,7 +7,11 @@
 {% block content %}
 {% set prefill = request.args if not task else {} %}
 <div class="form-container">
-  <h2>{{ t('form.title_edit') if task else t('form.title_new') }}</h2>
+  <div class="form-heading">
+    <span class="page-kicker">{{ '02 / ' if task else '01 / ' }}{{ t('tasks.crumb') }}</span>
+    <h1>{{ t('form.title_edit') if task else t('form.title_new') }}</h1>
+    <p class="page-sub">{{ t('form.sub') }}</p>
+  </div>
 
   <div class="ai-assist-card">
     <div class="ai-assist-head">
@@ -73,7 +77,7 @@
           {% endfor %}
         </select>
       </div>
-      <div class="form-group" style="grid-column: span 2;">
+      <div class="form-group form-group-tags">
         <label for="tags">{{ t('form.label_tags') }}</label>
         <input type="text" id="tags" name="tags" value="{{ task.tags|map(attribute='name')|join(', ') if task else prefill.get('tags','') }}" placeholder="{{ t('form.ph_tags') }}" list="all-tags">
         <datalist id="all-tags">
@@ -105,7 +109,7 @@
         {% for att in task.attachments %}
         <li>
           <a href="{{ url_for('uploaded_file', filename=att.stored_name) }}" target="_blank">{{ att.filename }}</a>
-          <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" style="display:inline">
+          <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" class="inline-form">
             <button type="submit" class="btn btn-sm btn-danger">x</button>
           </form>
         </li>

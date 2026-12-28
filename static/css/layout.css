@@ -30,7 +30,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     background: linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg-2) 100%);
-    border-right: 1px solid rgba(223, 217, 211, 0.08);
+    border-right: 1px solid rgba(233, 231, 226, 0.08);
     color: var(--text-on-dark);
     transition: width var(--dur-slow) var(--ease), flex-basis var(--dur-slow) var(--ease),
                 padding var(--dur-slow) var(--ease), opacity var(--dur-fast) var(--ease);
@@ -60,8 +60,8 @@
     flex: 0 0 34px;
     border-radius: 10px;
     overflow: hidden;
-    background: rgba(245, 239, 232, 0.06);
-    border: 1px solid rgba(223, 217, 211, 0.12);
+    background: rgba(233, 231, 226, 0.06);
+    border: 1px solid rgba(233, 231, 226, 0.12);
 }
 
 .brand-mark img {
@@ -98,14 +98,14 @@
     font-weight: 700;
     letter-spacing: 0.11em;
     text-transform: uppercase;
-    color: rgba(223, 217, 211, 0.42);
+    color: rgba(233, 231, 226, 0.42);
     white-space: nowrap;
 }
 
 .side-nav-divider {
     height: 1px;
     margin: var(--space-3) var(--space-3);
-    background: rgba(223, 217, 211, 0.09);
+    background: rgba(233, 231, 226, 0.09);
     flex-shrink: 0;
 }
 
@@ -119,7 +119,7 @@
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: transparent;
-    color: rgba(223, 217, 211, 0.72);
+    color: rgba(233, 231, 226, 0.72);
     font-size: var(--text-sm);
     font-weight: 500;
     text-align: left;
@@ -128,15 +128,15 @@
 }
 
 .nav-link:hover {
-    background: rgba(245, 239, 232, 0.06);
+    background: rgba(233, 231, 226, 0.06);
     color: var(--text-on-dark);
 }
 
 .nav-link.active {
-    background: rgba(223, 217, 211, 0.12);
+    background: rgba(233, 231, 226, 0.12);
     color: var(--text-on-dark);
     font-weight: 650;
-    border-color: rgba(223, 217, 211, 0.07);
+    border-color: rgba(233, 231, 226, 0.07);
 }
 
 .nav-icon {
@@ -170,7 +170,7 @@
     min-width: 20px;
     padding: 0.1rem 0.4rem;
     border-radius: var(--radius-pill);
-    background: rgba(223, 217, 211, 0.18);
+    background: rgba(233, 231, 226, 0.18);
     color: var(--text-on-dark);
     font-size: 0.68rem;
     font-weight: 700;
@@ -181,7 +181,7 @@
 .sidebar-footer-wrap {
     margin-top: auto;
     padding-top: var(--space-3);
-    border-top: 1px solid rgba(223, 217, 211, 0.09);
+    border-top: 1px solid rgba(233, 231, 226, 0.09);
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -202,38 +202,69 @@
     padding: 0 var(--space-3);
     min-height: 36px;
     font-size: var(--text-sm);
-    color: rgba(223, 217, 211, 0.62);
+    color: rgba(233, 231, 226, 0.62);
     white-space: nowrap;
 }
 
-/* Sidebar oculta: fora do layout, sem faixa ou conteúdo residual */
+/* Sidebar recolhida: rail de ícones, sem textos cortados */
 [data-sidebar="hidden"] .sidebar {
-    display: none;
-    width: 0;
+    display: flex;
+    width: var(--sidebar-rail);
     min-width: 0;
-    max-width: 0;
-    flex: 0 0 0;
-    padding: 0;
-    border-right: 0;
-    overflow: hidden;
-    opacity: 0;
-    pointer-events: none;
+    max-width: var(--sidebar-rail);
+    flex: 0 0 var(--sidebar-rail);
+    padding: var(--space-5) var(--space-2);
+    overflow-x: visible;
+    opacity: 1;
+    pointer-events: auto;
 }
 
-/* Desktop only: the closed sidebar must not participate in the flex layout. */
+/* Desktop only: compact rail with a stable width. */
 @media (min-width: 901px) {
     html[data-sidebar="hidden"] .app > .sidebar {
-        display: none !important;
-        width: 0 !important;
+        display: flex !important;
+        width: var(--sidebar-rail) !important;
         min-width: 0 !important;
-        max-width: 0 !important;
-        flex: 0 0 0 !important;
+        max-width: var(--sidebar-rail) !important;
+        flex: 0 0 var(--sidebar-rail) !important;
         margin: 0 !important;
-        padding: 0 !important;
-        border: 0 !important;
-        overflow: hidden !important;
-        visibility: hidden;
+        padding: var(--space-5) var(--space-2) !important;
+        border-right: 1px solid rgba(233, 231, 226, 0.08) !important;
+        overflow: visible !important;
+        visibility: visible;
     }
+}
+
+[data-sidebar="hidden"] .sidebar .brand-text,
+[data-sidebar="hidden"] .sidebar .side-nav-title,
+[data-sidebar="hidden"] .sidebar .nav-label,
+[data-sidebar="hidden"] .sidebar .side-user .user-name {
+    display: none;
+}
+
+[data-sidebar="hidden"] .sidebar .brand {
+    justify-content: center;
+    padding: 0;
+}
+
+[data-sidebar="hidden"] .sidebar .nav-link,
+[data-sidebar="hidden"] .sidebar .side-user {
+    justify-content: center;
+    padding: 0;
+}
+
+[data-sidebar="hidden"] .sidebar .nav-link {
+    position: relative;
+}
+
+[data-sidebar="hidden"] .sidebar .nav-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    padding: 0 0.25rem;
+    font-size: 0.58rem;
+    transform: none;
 }
 
 .sidebar-backdrop {
@@ -465,3 +496,137 @@
 
 .flash-success { border-left-color: var(--success-text); }
 .flash-error { border-left-color: var(--danger-text); }
+
+/* ==========================================================================
+   TM shell refinement
+   ========================================================================== */
+
+body {
+    background-color: var(--bg);
+    color: var(--text);
+}
+
+.app {
+    min-height: 100dvh;
+}
+
+.sidebar {
+    border-right-color: var(--border-soft);
+    box-shadow: 10px 0 28px rgba(0, 0, 0, 0.12);
+    transition:
+        width var(--dur-slow) var(--ease),
+        flex-basis var(--dur-slow) var(--ease),
+        padding var(--dur-slow) var(--ease),
+        box-shadow var(--dur-slow) var(--ease);
+}
+
+.brand {
+    margin-bottom: var(--space-6);
+}
+
+.brand-mark {
+    border-color: var(--border-strong);
+    background: var(--surface-2);
+}
+
+.side-nav {
+    gap: 4px;
+}
+
+.side-nav-title {
+    color: var(--text-faint);
+    font-size: 0.62rem;
+}
+
+.side-nav-divider,
+.sidebar-footer-wrap {
+    border-color: var(--border-soft);
+}
+
+.nav-link {
+    min-height: 40px;
+    border-color: transparent;
+    color: var(--text-on-dark-muted);
+    font-size: var(--text-sm);
+}
+
+.nav-link:hover {
+    background: var(--surface-1);
+    color: var(--text-on-dark);
+}
+
+.nav-link.active {
+    border-color: var(--border);
+    background: var(--accent-soft);
+    color: var(--text-on-dark);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.nav-badge {
+    background: var(--accent-soft);
+    color: var(--tm-text);
+}
+
+.topbar {
+    height: var(--topbar-height);
+    border-bottom-color: var(--border-soft);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+.topbar-left,
+.topbar-actions {
+    min-width: 0;
+}
+
+.sidebar-toggle,
+.theme-toggle {
+    border-color: var(--border);
+}
+
+.sidebar-toggle:hover,
+.theme-toggle:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+}
+
+.lang-switch {
+    border-color: var(--border);
+    background: var(--surface-1);
+}
+
+.lang-option.active {
+    background: var(--accent);
+    color: var(--tm-bg);
+}
+
+.container {
+    max-width: var(--container-max);
+    padding: clamp(1.5rem, 3vw, 2.75rem) clamp(1.25rem, 3.5vw, 3.5rem) 4rem;
+}
+
+.page-head {
+    align-items: center;
+    margin-bottom: var(--space-6);
+}
+
+.page-head h1 {
+    font-size: clamp(1.75rem, 2.7vw, 2.55rem);
+    letter-spacing: -0.045em;
+}
+
+.page-sub {
+    color: var(--text-muted);
+}
+
+.flash {
+    border-left-width: 3px;
+    border-color: var(--border);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-xs);
+}
+
+@media (min-width: 901px) {
+    [data-sidebar="hidden"] .sidebar {
+        box-shadow: 8px 0 22px rgba(0, 0, 0, 0.1);
+    }
+}

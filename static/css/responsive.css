@@ -20,6 +20,9 @@
     .feature-grid-home {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    .dashboard-panels {
+        grid-template-columns: 1fr;
+    }
 }
 
 @media (max-width: 980px) {
@@ -39,6 +42,7 @@
     .insights-grid {
         grid-template-columns: 1fr;
     }
+    .detail-grid > .detail-card:first-child,
     .detail-card-wide {
         grid-column: span 1;
     }
@@ -86,7 +90,7 @@
         z-index: 110;
         border: none;
         padding: 0;
-        background: rgba(21, 19, 17, 0.5);
+        background: rgba(17, 17, 16, 0.5);
         backdrop-filter: blur(2px);
     }
     /* No mobile "hidden" é a gaveta fora da tela, não o colapso desktop */
@@ -97,7 +101,7 @@
         max-width: 264px;
         flex: 0 0 264px;
         padding: var(--space-5) var(--space-3);
-        border-right: 1px solid rgba(223, 217, 211, 0.08);
+        border-right: 1px solid rgba(233, 231, 226, 0.08);
         overflow-x: hidden;
         overflow-y: auto;
         opacity: 1;
@@ -137,6 +141,8 @@
     }
     .calendar-grid {
         gap: 1px;
+        grid-template-columns: repeat(7, minmax(108px, 1fr));
+        overflow-x: auto;
     }
     .cal-cell {
         min-height: 88px;
@@ -151,6 +157,24 @@
     }
     .hero-home {
         padding: var(--space-6);
+    }
+    .dashboard-panel {
+        padding: var(--space-4);
+    }
+    .dashboard-panel-head {
+        gap: var(--space-2);
+    }
+}
+
+@media (max-width: 760px) {
+    .cmdk-trigger-label,
+    .cmdk-trigger kbd {
+        display: none;
+    }
+    .cmdk-trigger {
+        width: 34px;
+        padding: 0;
+        justify-content: center;
     }
 }
 
@@ -203,6 +227,16 @@
         padding: var(--space-4);
         row-gap: var(--space-2);
     }
+    .dashboard-panels {
+        gap: var(--space-3);
+    }
+    .deadline-date {
+        flex-basis: 54px;
+        font-size: 0.58rem;
+    }
+    .activity-feed-row time {
+        display: none;
+    }
     .task-description,
     .task-tags,
     .task-meta,
@@ -235,7 +269,7 @@
     .ai-preview-grid {
         grid-template-columns: 1fr;
     }
-    .form-row > [style*="grid-column"] {
+    .form-group-tags {
         grid-column: auto !important;
     }
     .task-form,
@@ -243,6 +277,10 @@
     .insight-card,
     .detail-card {
         padding: var(--space-4);
+    }
+    .detail-grid > .detail-card:first-child,
+    .detail-card-wide {
+        grid-column: span 1;
     }
     .bulk-bar {
         flex-direction: column;
@@ -304,6 +342,9 @@
     .month-label {
         min-width: 0;
         font-size: var(--text-sm);
+    }
+    .calendar-nav-label {
+        display: none;
     }
     .page-head-actions .btn {
         flex: 1 1 auto;
