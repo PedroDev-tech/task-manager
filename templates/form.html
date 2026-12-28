@@ -94,7 +94,11 @@
 
     <div class="form-group">
       <label for="attachments">{{ t('form.label_attachments') }}</label>
-      <input type="file" id="attachments" name="attachments" multiple>
+      <label class="file-picker" for="attachments" data-file-picker data-empty="{{ t('file.no_selection') }}" data-multiple="{{ t('file.multiple') }}">
+        <input type="file" id="attachments" name="attachments" multiple class="file-input-native">
+        <span class="file-picker-btn">{{ t('file.choose') }}</span>
+        <span class="file-picker-name">{{ t('file.no_selection') }}</span>
+      </label>
       <div id="attachmentPreview" class="attachment-preview"></div>
       {% if task and task.attachments %}
       <ul class="attachment-list">
