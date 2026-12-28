@@ -5,8 +5,8 @@
   "start_url": "/tasks",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f5efe8",
-  "theme_color": "#696663",
+  "background_color": "#111110",
+  "theme_color": "#292827",
   "lang": "pt-BR",
   "icons": [
     {

@@ -1,14 +1,14 @@
-const CACHE_NAME = 'task-manager-shell-v7';
+const CACHE_NAME = 'task-manager-shell-v8';
 const SHELL = [
   '/',
   '/tasks',
-  '/static/style.css?v=54',
-  '/static/css/tokens.css?v=54',
-  '/static/css/base.css?v=54',
-  '/static/css/layout.css?v=54',
-  '/static/css/components.css?v=54',
-  '/static/css/pages.css?v=54',
-  '/static/css/responsive.css?v=54',
+  '/static/style.css?v=55',
+  '/static/css/tokens.css?v=55',
+  '/static/css/base.css?v=55',
+  '/static/css/layout.css?v=55',
+  '/static/css/components.css?v=55',
+  '/static/css/pages.css?v=55',
+  '/static/css/responsive.css?v=55',
   '/static/task-manager-logo.png?v=31',
   '/static/manifest.webmanifest',
   '/static/fonts/manrope-latin.woff2',

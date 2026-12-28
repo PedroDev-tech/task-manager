@@ -6,7 +6,7 @@
     <title>{% block title %}Task Manager{% endblock %}</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='task-manager-logo.png') }}?v=31">
     <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
-    <meta name="theme-color" content="#696663">
+    <meta name="theme-color" content="#292827">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -22,21 +22,21 @@
         })();
     </script>
     <style>
-        /* Critical shell state: desktop hidden means no reserved sidebar column. */
+        /* Critical shell state: desktop hidden is an icon rail, never a clipped menu. */
         @media (min-width: 901px) {
             html[data-sidebar="hidden"] .app > .sidebar {
-                display: none !important;
-                width: 0 !important;
+                display: flex !important;
+                width: 72px !important;
                 min-width: 0 !important;
-                max-width: 0 !important;
-                flex: 0 0 0 !important;
+                max-width: 72px !important;
+                flex: 0 0 72px !important;
                 margin: 0 !important;
-                padding: 0 !important;
-                border: 0 !important;
+                padding: 1.25rem 0.5rem !important;
+                border-right: 1px solid rgba(233, 231, 226, 0.08) !important;
             }
         }
     </style>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=54">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=55">
 </head>
 <body>
     <a href="#main-content" class="skip-link">{{ 'Pular para o conteúdo' if lang == 'pt' else 'Skip to content' }}</a>
@@ -369,7 +369,7 @@
 
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', function () {
-                navigator.serviceWorker.register({{ (url_for('service_worker') + '?v=7')|tojson }}, { scope: '/' }).catch(function () {});
+                navigator.serviceWorker.register({{ (url_for('service_worker') + '?v=8')|tojson }}, { scope: '/' }).catch(function () {});
             });
         }
     </script>
