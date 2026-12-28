@@ -1,0 +1,467 @@
+/* ==========================================================================
+   Layout: Shell, Sidebar, Topbar, Container, Feedback
+   ========================================================================== */
+
+.app {
+    display: flex;
+    min-height: 100vh;
+}
+
+.app.app-landing,
+.app.app-login {
+    display: block;
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+    width: var(--sidebar-width);
+    min-width: 0;
+    max-width: var(--sidebar-width);
+    flex: 0 0 var(--sidebar-width);
+    height: 100vh;
+    position: sticky;
+    top: 0;
+    z-index: 120;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-5) var(--space-3);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg-2) 100%);
+    border-right: 1px solid rgba(223, 217, 211, 0.08);
+    color: var(--text-on-dark);
+    transition: width var(--dur-slow) var(--ease), flex-basis var(--dur-slow) var(--ease),
+                padding var(--dur-slow) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    height: 40px;
+    padding: 0 var(--space-2);
+    margin-bottom: var(--space-5);
+    color: var(--text-on-dark);
+    white-space: nowrap;
+    transition: opacity var(--dur) var(--ease);
+}
+
+.brand:hover {
+    opacity: 0.86;
+}
+
+.brand-mark {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(245, 239, 232, 0.06);
+    border: 1px solid rgba(223, 217, 211, 0.12);
+}
+
+.brand-mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.brand-text {
+    font-size: 0.96rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.brand-topbar {
+    height: auto;
+    margin: 0;
+    padding: 0;
+    color: var(--text);
+}
+
+.side-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.side-nav-title {
+    padding: var(--space-3) var(--space-3) var(--space-2);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: rgba(223, 217, 211, 0.42);
+    white-space: nowrap;
+}
+
+.side-nav-divider {
+    height: 1px;
+    margin: var(--space-3) var(--space-3);
+    background: rgba(223, 217, 211, 0.09);
+    flex-shrink: 0;
+}
+
+.nav-link {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 38px;
+    padding: 0 var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: rgba(223, 217, 211, 0.72);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.nav-link:hover {
+    background: rgba(245, 239, 232, 0.06);
+    color: var(--text-on-dark);
+}
+
+.nav-link.active {
+    background: rgba(223, 217, 211, 0.12);
+    color: var(--text-on-dark);
+    font-weight: 650;
+    border-color: rgba(223, 217, 211, 0.07);
+}
+
+.nav-icon {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    flex: 0 0 20px;
+    color: inherit;
+    opacity: 0.85;
+}
+
+.nav-icon .icon {
+    width: 17px;
+    height: 17px;
+}
+
+.nav-link.active .nav-icon {
+    opacity: 1;
+}
+
+.nav-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nav-badge {
+    flex: 0 0 auto;
+    min-width: 20px;
+    padding: 0.1rem 0.4rem;
+    border-radius: var(--radius-pill);
+    background: rgba(223, 217, 211, 0.18);
+    color: var(--text-on-dark);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-align: center;
+    line-height: 1.4;
+}
+
+.sidebar-footer-wrap {
+    margin-top: auto;
+    padding-top: var(--space-3);
+    border-top: 1px solid rgba(223, 217, 211, 0.09);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sidebar-footer-wrap .side-nav-title {
+    padding-top: var(--space-2);
+}
+
+.side-notify {
+    width: 100%;
+}
+
+.side-user {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--space-3);
+    min-height: 36px;
+    font-size: var(--text-sm);
+    color: rgba(223, 217, 211, 0.62);
+    white-space: nowrap;
+}
+
+/* Sidebar oculta: fora do layout, sem faixa ou conteúdo residual */
+[data-sidebar="hidden"] .sidebar {
+    display: none;
+    width: 0;
+    min-width: 0;
+    max-width: 0;
+    flex: 0 0 0;
+    padding: 0;
+    border-right: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Desktop only: the closed sidebar must not participate in the flex layout. */
+@media (min-width: 901px) {
+    html[data-sidebar="hidden"] .app > .sidebar {
+        display: none !important;
+        width: 0 !important;
+        min-width: 0 !important;
+        max-width: 0 !important;
+        flex: 0 0 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        overflow: hidden !important;
+        visibility: hidden;
+    }
+}
+
+.sidebar-backdrop {
+    display: none;
+}
+
+/* ---------- Main / Topbar ---------- */
+.main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.topbar {
+    height: var(--topbar-height);
+    flex: 0 0 var(--topbar-height);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 0 var(--space-5);
+    background: var(--topbar-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border-soft);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+}
+
+.topbar-landing {
+    padding: 0 var(--space-8);
+}
+
+.topbar-left {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.sidebar-toggle,
+.theme-toggle {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.sidebar-toggle:hover,
+.theme-toggle:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+    border-color: var(--border);
+}
+
+.sidebar-toggle svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    overflow: hidden;
+}
+
+.crumb {
+    color: var(--text-muted);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.crumb:hover {
+    color: var(--text);
+}
+
+.crumb.current {
+    color: var(--text);
+    font-weight: 650;
+}
+
+.crumb-sep {
+    color: var(--crumb-sep);
+    font-weight: 400;
+}
+
+.topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 0 0 auto;
+}
+
+.theme-toggle svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.theme-toggle .icon-sun { display: none; }
+[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+
+.lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-1);
+}
+
+.lang-option {
+    display: grid;
+    place-items: center;
+    min-width: 30px;
+    height: 26px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-xs);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.lang-option:hover {
+    color: var(--text);
+}
+
+.lang-option.active {
+    background: var(--primary);
+    color: var(--primary-text);
+}
+
+.container {
+    width: 100%;
+    max-width: min(1900px, 94vw);
+    margin: 0 auto;
+    padding: var(--space-8) clamp(var(--space-5), 3vw, var(--space-12));
+    flex: 1 0 auto;
+}
+
+.app-landing .container {
+    max-width: min(1440px, 94vw);
+}
+
+/* ---------- Cabeçalho de página ---------- */
+.page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-6);
+}
+
+.page-head h1 {
+    margin: 0;
+}
+
+.page-head-actions,
+.detail-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+/* ---------- Flash messages ---------- */
+.flash-container {
+    margin-bottom: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.flash {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--primary);
+    background: var(--surface-1);
+    color: var(--text);
+    font-size: var(--text-sm);
+    transition: opacity var(--dur-slow) var(--ease);
+}
+
+.flash-close {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 1.15rem;
+    line-height: 1;
+    padding: 0 var(--space-1);
+}
+
+.flash-close:hover {
+    color: var(--text);
+}
+
+.flash-success { border-left-color: var(--success-text); }
+.flash-error { border-left-color: var(--danger-text); }
