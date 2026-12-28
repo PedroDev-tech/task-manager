@@ -592,6 +592,29 @@ def tasks():
     stats = task_stats()
     if stats["total"]:
         completion_pct = int((stats["done"] / stats["total"]) * 100)
+    matching_task_ids = query.with_entities(Task.id).order_by(None)
+    upcoming_tasks = (
+        Task.query
+        .filter(
+            Task.due_date.isnot(None),
+            Task.status != "concluida",
+            Task.due_date >= date.today(),
+            Task.id.in_(matching_task_ids),
+        )
+        .order_by(
+            Task.due_date.asc(),
+            db.case((Task.priority == "alta", 1), (Task.priority == "media", 2), else_=3).asc(),
+        )
+        .limit(5)
+        .all()
+    )
+    recent_activities = (
+        Activity.query
+        .filter(Activity.task_id.in_(matching_task_ids))
+        .order_by(Activity.created_at.desc())
+        .limit(6)
+        .all()
+    )
     return render_template(
         "tasks.html",
         tasks=pagination.items,
@@ -600,6 +623,8 @@ def tasks():
         status_counts=status_counts,
         priority_counts=priority_counts,
         completion_pct=completion_pct,
+        upcoming_tasks=upcoming_tasks,
+        recent_activities=recent_activities,
         **stats,
         **filters,
     )
@@ -1677,7 +1702,15 @@ def calendar_view():
     else:
         next_month = date(first.year, first.month + 1, 1)
     prev_month = date(first.year - 1, 12, 1) if first.month == 1 else date(first.year, first.month - 1, 1)
-    tasks_in_month = Task.query.filter(Task.due_date.isnot(None), Task.due_date >= first, Task.due_date < next_month).order_by(Task.due_date.asc(), Task.priority.desc()).all()
+    tasks_in_month = (
+        Task.query
+        .filter(Task.due_date.isnot(None), Task.due_date >= first, Task.due_date < next_month)
+        .order_by(
+            Task.due_date.asc(),
+            db.case((Task.priority == "alta", 1), (Task.priority == "media", 2), else_=3).asc(),
+        )
+        .all()
+    )
     by_day = {}
     for task in tasks_in_month:
         by_day.setdefault(task.due_date.day, []).append(task)
@@ -2128,4 +2161,7 @@ def ensure_db_and_notifications():
 if __name__ == "__main__":
     with app.app_context():
         ensure_schema()
-    app.run(debug=True, host="0.0.0.0", port=5000)
+    debug = os.environ.get("FLASK_DEBUG", "1").lower() not in ("0", "false", "no")
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(debug=debug, host=host, port=port)

@@ -16,11 +16,11 @@
 </section>
 
 <section class="stats">
-  <a href="{{ url_for('tasks', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-total"><span class="stat-number">{{ total }}</span><span class="stat-label">{{ t('stat.total') }}</span></a>
-  <a href="{{ url_for('tasks', status='pendentes', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-pending"><span class="stat-number">{{ pending }}</span><span class="stat-label">{{ t('stat.pending') }}</span></a>
-  <a href="{{ url_for('tasks', status='em_andamento', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-progress"><span class="stat-number">{{ in_progress }}</span><span class="stat-label">{{ t('status.in_progress') }}</span></a>
-  <a href="{{ url_for('tasks', status='concluidas', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-done"><span class="stat-number">{{ done }}</span><span class="stat-label">{{ t('stat.done') }}</span></a>
-  <a href="{{ url_for('tasks', status='atrasadas', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-overdue"><span class="stat-number">{{ overdue }}</span><span class="stat-label">{{ t('stat.overdue') }}</span></a>
+  <a href="{{ url_for('tasks', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-total"><span class="stat-card-top"><span class="stat-card-mark">∑</span><span class="stat-card-trend">TM</span></span><span class="stat-number">{{ total }}</span><span class="stat-label">{{ t('stat.total') }}</span></a>
+  <a href="{{ url_for('tasks', status='pendentes', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-pending"><span class="stat-card-top"><span class="stat-card-mark">○</span><span class="stat-card-trend">01</span></span><span class="stat-number">{{ pending }}</span><span class="stat-label">{{ t('stat.pending') }}</span></a>
+  <a href="{{ url_for('tasks', status='em_andamento', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-progress"><span class="stat-card-top"><span class="stat-card-mark">◐</span><span class="stat-card-trend">02</span></span><span class="stat-number">{{ in_progress }}</span><span class="stat-label">{{ t('status.in_progress') }}</span></a>
+  <a href="{{ url_for('tasks', status='concluidas', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-done"><span class="stat-card-top"><span class="stat-card-mark">✓</span><span class="stat-card-trend">03</span></span><span class="stat-number">{{ done }}</span><span class="stat-label">{{ t('stat.done') }}</span></a>
+  <a href="{{ url_for('tasks', status='atrasadas', priority=priority_filter, search=search, sort=sort, tag=tag_filter) }}" class="stat-card stat-overdue"><span class="stat-card-top"><span class="stat-card-mark">!</span><span class="stat-card-trend">04</span></span><span class="stat-number">{{ overdue }}</span><span class="stat-label">{{ t('stat.overdue') }}</span></a>
 </section>
 
 <section class="dashboard-grid">
@@ -44,6 +44,49 @@
       {% endfor %}
     </div>
   </div>
+</section>
+
+<section class="dashboard-panels" aria-label="{{ t('dashboard.upcoming') }}">
+  <article class="dashboard-panel dashboard-upcoming">
+    <div class="dashboard-panel-head">
+      <div>
+        <span class="panel-kicker">01 / {{ t('dashboard.upcoming') }}</span>
+        <h2>{{ t('dashboard.upcoming') }}</h2>
+      </div>
+      <a class="panel-link" href="{{ url_for('calendar_view') }}">{{ t('nav.calendar') }} <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="deadline-list">
+      {% for task in upcoming_tasks %}
+      <a class="deadline-row" href="{{ url_for('task_detail', task_id=task.id) }}">
+        <span class="deadline-date">{{ task.due_date.strftime(date_format) }}</span>
+        <span class="deadline-copy"><strong>{{ task.title }}</strong><small>{{ t({'alta':'prio.high','media':'prio.medium','baixa':'prio.low'}[task.priority]) }}</small></span>
+        <span class="deadline-dot priority-{{ task.priority }}" aria-hidden="true"></span>
+      </a>
+      {% else %}
+      <p class="dashboard-empty">{{ t('dashboard.no_upcoming') }}</p>
+      {% endfor %}
+    </div>
+  </article>
+  <article class="dashboard-panel dashboard-activity">
+    <div class="dashboard-panel-head">
+      <div>
+        <span class="panel-kicker">02 / {{ t('dashboard.recent_activity') }}</span>
+        <h2>{{ t('dashboard.recent_activity') }}</h2>
+      </div>
+      <a class="panel-link" href="{{ url_for('insights') }}">{{ t('nav.insights') }} <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="activity-feed">
+      {% for item in recent_activities %}
+      <div class="activity-feed-row">
+        <span class="activity-feed-dot" aria-hidden="true"></span>
+        <span class="activity-feed-copy"><strong>{{ t('activity.' ~ item.action) }}</strong><small>{{ item.task.title if item.task else item.detail }}</small></span>
+        <time datetime="{{ item.created_at.isoformat() }}">{{ item.created_at.strftime(date_format) }}</time>
+      </div>
+      {% else %}
+      <p class="dashboard-empty">{{ t('dashboard.no_activity') }}</p>
+      {% endfor %}
+    </div>
+  </article>
 </section>
 
 <div class="toolbar">
@@ -167,7 +210,7 @@
   <div class="task-list">
     {% for task in tasks %}
     {% set prog = task.subtask_progress %}
-    <div class="task-card {{ 'task-done' if task.status == 'concluida' }} {{ 'task-overdue' if task.is_overdue }} {{ 'task-due-today' if task.is_due_today }}" style="--card-depth: {{ loop.index0 }};">
+    <div class="task-card {{ 'task-done' if task.status == 'concluida' }} {{ 'task-overdue' if task.is_overdue }} {{ 'task-due-today' if task.is_due_today }}">
       <div class="task-header">
         <label class="task-select"><input type="checkbox" name="task_ids" value="{{ task.id }}" class="task-select-cb" aria-label="{{ t('task.select') }}"></label>
         <form method="POST" action="{{ url_for('toggle', task_id=task.id) }}" class="toggle-form">
