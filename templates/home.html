@@ -1,112 +1,160 @@
 {% extends "base.html" %}
 {% block title %}{{ t('home.title') }}{% endblock %}
 {% block content %}
-<section class="hero hero-home">
-  <div class="hero-grid">
-    <div class="hero-copy">
-      <span class="hero-eyebrow">{{ t('home.eyebrow') }}</span>
-      <h1>{{ t('home.heading') }}</h1>
-      <p class="hero-sub">{{ t('home.sub') }}</p>
-      <div class="hero-actions">
-        <a href="{{ url_for('tasks') }}" class="btn btn-primary">{{ t('home.cta_btn') }}</a>
-        <a href="{{ url_for('create') }}" class="btn btn-ghost">{{ t('nav.new_task') }}</a>
-        <a href="{{ url_for('calendar_view') }}" class="btn btn-ghost">{{ t('nav.calendar') }}</a>
-        <a href="{{ url_for('ai_chat') }}" class="btn btn-ghost">{{ t('nav.ai') }}</a>
+<div class="landing-page">
+  <section class="landing-hero" id="landing-hero">
+    <div class="landing-light landing-light-one" aria-hidden="true"></div>
+    <div class="landing-light landing-light-two" aria-hidden="true"></div>
+    <div class="landing-grid-lines" aria-hidden="true"></div>
+    <div class="landing-side-code landing-side-code-left" aria-hidden="true">TM / 01<br>◌ ─ ─ ◌<br>01 10 01</div>
+    <div class="landing-side-code landing-side-code-right" aria-hidden="true">◫<br>───<br>◈ ◈ ◈</div>
+
+    <div class="landing-hero-copy">
+      <span class="landing-eyebrow">{{ t('home.eyebrow') }}</span>
+      <h1>{{ t('home.heading_primary') }}<br><span>{{ t('home.heading_secondary') }}</span></h1>
+      <p class="landing-sub">{{ t('home.sub') }}</p>
+      <div class="landing-actions">
+        <a href="{{ url_for('tasks') }}" class="btn landing-btn-primary">{{ t('home.cta_btn') }} <span aria-hidden="true">↗</span></a>
+        <a href="#landing-features" class="btn landing-btn-secondary">{{ t('home.secondary_btn') }}</a>
       </div>
     </div>
 
-    <div class="hero-preview" aria-hidden="true">
-      <div class="preview-window">
-        <div class="preview-top">
-          <div class="preview-dots"><span></span><span></span><span></span></div>
-          <div class="preview-title">{{ t('tasks.heading') }}</div>
+    <div class="landing-preview-stage" aria-hidden="true">
+      <div class="landing-preview-glow"></div>
+      <div class="landing-preview-window">
+        <div class="landing-preview-chrome">
+          <div class="landing-preview-dots"><span></span><span></span><span></span></div>
+          <span class="landing-preview-chrome-title">task-manager / workspace</span>
+          <span class="landing-preview-chrome-status">●</span>
         </div>
-        <div class="preview-stats">
-          <div class="preview-stat"><strong>8</strong><span>{{ t('stat.total') }}</span></div>
-          <div class="preview-stat"><strong>3</strong><span>{{ t('stat.pending') }}</span></div>
-          <div class="preview-stat"><strong>4</strong><span>{{ t('stat.done') }}</span></div>
-        </div>
-        <div class="preview-list">
-          <div class="preview-task">
-            <span class="preview-check done">✓</span>
-            <div class="preview-task-main">
-              <span class="preview-task-title done">{{ t('home.preview_task1') }}</span>
-              <span class="preview-task-meta">{{ t('status.done') }}</span>
+        <div class="landing-preview-app">
+          <aside class="landing-preview-sidebar">
+            <div class="landing-preview-brand">
+              <span class="landing-preview-brand-mark"><img src="{{ url_for('static', filename='task-manager-logo.png') }}?v=31" alt=""></span>
+              <span>Task Manager</span>
             </div>
-            <span class="preview-badge p-alta">{{ t('prio.high') }}</span>
-          </div>
-          <div class="preview-task">
-            <span class="preview-check progress">◔</span>
-            <div class="preview-task-main">
-              <span class="preview-task-title">{{ t('home.preview_task2') }}</span>
-              <span class="preview-task-meta">{{ t('status.in_progress') }}</span>
+            <div class="landing-preview-nav-label">{{ t('menu') }}</div>
+            <div class="landing-preview-nav-item active"><span>⌂</span>{{ t('nav.home') }}</div>
+            <div class="landing-preview-nav-item"><span>□</span>{{ t('nav.all') }}</div>
+            <div class="landing-preview-nav-item"><span>◷</span>{{ t('nav.pending') }}</div>
+            <div class="landing-preview-nav-label landing-preview-nav-label-work">{{ t('home.preview_workspace') }}</div>
+            <div class="landing-preview-nav-item"><span>▦</span>{{ t('nav.kanban') }}</div>
+            <div class="landing-preview-nav-item"><span>▤</span>{{ t('nav.calendar') }}</div>
+            <div class="landing-preview-nav-item"><span>◔</span>{{ t('nav.insights') }}</div>
+          </aside>
+          <div class="landing-preview-content">
+            <div class="landing-preview-toolbar">
+              <span class="landing-preview-search"><span aria-hidden="true">⌕</span>{{ t('search.placeholder') }}</span>
+              <span class="landing-preview-avatar">TM</span>
             </div>
-            <span class="preview-badge p-media">{{ t('prio.medium') }}</span>
-          </div>
-          <div class="preview-task">
-            <span class="preview-check">○</span>
-            <div class="preview-task-main">
-              <span class="preview-task-title">{{ t('home.preview_task3') }}</span>
-              <span class="preview-task-meta">{{ t('status.pending') }}</span>
+            <div class="landing-preview-heading">
+              <div>
+                <span class="landing-preview-kicker">{{ t('home.preview_today') }}</span>
+                <strong>{{ t('tasks.heading') }}</strong>
+              </div>
+              <span class="landing-preview-add">+</span>
             </div>
-            <span class="preview-badge p-baixa">{{ t('prio.low') }}</span>
+            <div class="landing-preview-kpis">
+              <div><strong>—</strong><span>{{ t('stat.total') }}</span></div>
+              <div><strong>—</strong><span>{{ t('stat.pending') }}</span></div>
+              <div><strong>—</strong><span>{{ t('stat.done') }}</span></div>
+            </div>
+            <div class="landing-preview-task-list">
+              <div class="landing-preview-task">
+                <span class="landing-preview-check done">✓</span>
+                <span class="landing-preview-task-copy"><strong>{{ t('home.preview_task1') }}</strong><small>{{ t('status.done') }}</small></span>
+                <span class="landing-preview-priority high">{{ t('prio.high') }}</span>
+              </div>
+              <div class="landing-preview-task">
+                <span class="landing-preview-check progress">◐</span>
+                <span class="landing-preview-task-copy"><strong>{{ t('home.preview_task2') }}</strong><small>{{ t('status.in_progress') }}</small></span>
+                <span class="landing-preview-priority medium">{{ t('prio.medium') }}</span>
+              </div>
+              <div class="landing-preview-task">
+                <span class="landing-preview-check">○</span>
+                <span class="landing-preview-task-copy"><strong>{{ t('home.preview_task3') }}</strong><small>{{ t('status.pending') }}</small></span>
+                <span class="landing-preview-priority low">{{ t('prio.low') }}</span>
+              </div>
+            </div>
+            <div class="landing-preview-progress">
+              <div><span>{{ t('dashboard.progress') }}</span><i></i></div>
+              <div class="landing-preview-progress-track"><span></span></div>
+            </div>
           </div>
-        </div>
-        <div class="preview-progress">
-          <div class="preview-progress-label"><span>{{ t('dashboard.progress') }}</span><strong>50%</strong></div>
-          <div class="preview-progress-bar"><span style="width:50%"></span></div>
         </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<section class="home-section">
-  <div class="section-head">
-    <h2>{{ t('home.features_title') }}</h2>
-  </div>
-  <div class="feature-grid feature-grid-home">
-    <article class="feature-card feature-card-home">
-      <span class="feature-icon">✎</span>
-      <h3>{{ t('home.f1_title') }}</h3>
-      <p>{{ t('home.f1_desc') }}</p>
-    </article>
-    <article class="feature-card feature-card-home">
-      <span class="feature-icon">⚑</span>
-      <h3>{{ t('home.f2_title') }}</h3>
-      <p>{{ t('home.f2_desc') }}</p>
-    </article>
-    <article class="feature-card feature-card-home">
-      <span class="feature-icon">⏱</span>
-      <h3>{{ t('home.f3_title') }}</h3>
-      <p>{{ t('home.f3_desc') }}</p>
-    </article>
-    <article class="feature-card feature-card-home">
-      <span class="feature-icon">✓</span>
-      <h3>{{ t('home.f4_title') }}</h3>
-      <p>{{ t('home.f4_desc') }}</p>
-    </article>
-    <article class="feature-card feature-card-home">
-      <span class="feature-icon">▦</span>
-      <h3>{{ t('home.f5_title') }}</h3>
-      <p>{{ t('home.f5_desc') }}</p>
-    </article>
-    <article class="feature-card feature-card-home">
-      <span class="feature-icon">☑</span>
-      <h3>{{ t('home.f6_title') }}</h3>
-      <p>{{ t('home.f6_desc') }}</p>
-    </article>
-  </div>
-</section>
+  <section class="landing-section landing-features" id="landing-features">
+    <div class="landing-section-heading">
+      <span class="landing-section-kicker">01 / {{ t('home.features_kicker') }}</span>
+      <h2>{{ t('home.features_title') }}</h2>
+      <p>{{ t('home.features_sub') }}</p>
+    </div>
+    <div class="landing-feature-grid">
+      <a class="landing-feature-card" href="{{ url_for('tasks') }}">
+        <span class="landing-feature-icon" aria-hidden="true">□</span>
+        <span><strong>{{ t('home.f1_title') }}</strong><small>{{ t('home.f1_desc') }}</small></span>
+        <span class="landing-feature-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="landing-feature-card" href="{{ url_for('tasks', priority='alta') }}">
+        <span class="landing-feature-icon" aria-hidden="true">◇</span>
+        <span><strong>{{ t('home.f2_title') }}</strong><small>{{ t('home.f2_desc') }}</small></span>
+        <span class="landing-feature-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="landing-feature-card" href="{{ url_for('calendar_view') }}">
+        <span class="landing-feature-icon" aria-hidden="true">▤</span>
+        <span><strong>{{ t('home.f3_title') }}</strong><small>{{ t('home.f3_desc') }}</small></span>
+        <span class="landing-feature-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="landing-feature-card" href="{{ url_for('kanban') }}">
+        <span class="landing-feature-icon" aria-hidden="true">▥</span>
+        <span><strong>{{ t('home.f4_title') }}</strong><small>{{ t('home.f4_desc') }}</small></span>
+        <span class="landing-feature-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="landing-feature-card" href="{{ url_for('calendar_view') }}">
+        <span class="landing-feature-icon" aria-hidden="true">◷</span>
+        <span><strong>{{ t('home.f5_title') }}</strong><small>{{ t('home.f5_desc') }}</small></span>
+        <span class="landing-feature-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="landing-feature-card" href="{{ url_for('insights') }}">
+        <span class="landing-feature-icon" aria-hidden="true">◒</span>
+        <span><strong>{{ t('home.f6_title') }}</strong><small>{{ t('home.f6_desc') }}</small></span>
+        <span class="landing-feature-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="landing-feature-card" href="{{ url_for('ai_chat') }}">
+        <span class="landing-feature-icon" aria-hidden="true">✦</span>
+        <span><strong>{{ t('home.f7_title') }}</strong><small>{{ t('home.f7_desc') }}</small></span>
+        <span class="landing-feature-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="landing-feature-card" href="{{ url_for('notifications') }}">
+        <span class="landing-feature-icon" aria-hidden="true">◉</span>
+        <span><strong>{{ t('home.f8_title') }}</strong><small>{{ t('home.f8_desc') }}</small></span>
+        <span class="landing-feature-arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </section>
 
-<section class="home-section home-how">
-  <div class="section-head">
-    <h2>{{ t('home.how_title') }}</h2>
-  </div>
-  <ol class="steps steps-home">
-    <li class="step-card"><span class="step-num">1</span><p>{{ t('home.s1') }}</p></li>
-    <li class="step-card"><span class="step-num">2</span><p>{{ t('home.s2') }}</p></li>
-    <li class="step-card"><span class="step-num">3</span><p>{{ t('home.s3') }}</p></li>
-  </ol>
-</section>
+  <section class="landing-section landing-how" id="landing-how">
+    <div class="landing-section-heading landing-section-heading-centered">
+      <span class="landing-section-kicker">02 / {{ t('home.how_kicker') }}</span>
+      <h2>{{ t('home.how_title') }}</h2>
+      <p>{{ t('home.how_sub') }}</p>
+    </div>
+    <ol class="landing-steps">
+      <li><span>01</span><div><strong>{{ t('home.s1_title') }}</strong><p>{{ t('home.s1') }}</p></div></li>
+      <li><span>02</span><div><strong>{{ t('home.s2_title') }}</strong><p>{{ t('home.s2') }}</p></div></li>
+      <li><span>03</span><div><strong>{{ t('home.s3_title') }}</strong><p>{{ t('home.s3') }}</p></div></li>
+    </ol>
+  </section>
+
+  <section class="landing-about" id="landing-about">
+    <div class="landing-about-lines" aria-hidden="true"></div>
+    <span class="landing-section-kicker">03 / {{ t('home.about_kicker') }}</span>
+    <h2>{{ t('home.cta_title') }}</h2>
+    <p>{{ t('home.cta_sub') }}</p>
+    <a href="{{ url_for('tasks') }}" class="btn landing-btn-primary">{{ t('home.cta_btn') }} <span aria-hidden="true">↗</span></a>
+  </section>
+</div>
 {% endblock %}
