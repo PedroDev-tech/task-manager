@@ -1,9 +1,14 @@
 from datetime import datetime, date, timedelta
-from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, Response
+from flask import Flask, abort, render_template, request, redirect, url_for, flash, session, jsonify, Response
 from flask_sqlalchemy import SQLAlchemy
 from i18n import LANGUAGES, DEFAULT_LANGUAGE, DATE_FORMATS, translate
+from hmac import compare_digest
+from urllib.parse import urlsplit
 import os
 import re
+import secrets
+import threading
+import time
 import uuid
 import csv
 import io
@@ -14,11 +19,33 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from flask import send_from_directory
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or os.urandom(24).hex()
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    raise RuntimeError(
+        "SECRET_KEY must be configured in the environment before starting Task Manager."
+    )
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("SECRET_KEY must contain at least 32 characters.")
+
+def env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.lower() not in ("0", "false", "no", "off", "")
+
+
+app.config["SECRET_KEY"] = SECRET_KEY
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///tasks.db")
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["UPLOAD_FOLDER"] = os.environ.get("UPLOAD_FOLDER", os.path.join(os.path.dirname(__file__), "uploads"))
 app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_CONTENT_LENGTH", str(5 * 1024 * 1024)))
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = env_bool("SESSION_COOKIE_SECURE", False)
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(
+    minutes=max(5, int(os.environ.get("SESSION_IDLE_TIMEOUT_MINUTES", "30") or 30))
+)
+app.config["SESSION_IDLE_TIMEOUT"] = int(app.config["PERMANENT_SESSION_LIFETIME"].total_seconds())
 VALID_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "gif", "txt", "doc", "docx", "zip"}
 
 SMTP_HOST = os.environ.get("SMTP_HOST", "localhost")
@@ -34,16 +61,28 @@ REMINDER_DAYS_BEFORE = int(os.environ.get("REMINDER_DAYS_BEFORE", "1") or 1)
 
 db = SQLAlchemy(app)
 
+
+def get_model_or_404(model, primary_key):
+    instance = db.session.get(model, primary_key)
+    if instance is None:
+        abort(404)
+    return instance
+
+
 VALID_LANGUAGES = {code for code, _ in LANGUAGES}
 VALID_TAGS_SEPARATOR = ","
 VALID_PRIORITIES = ("alta", "media", "baixa")
 VALID_STATUSES = ("pendente", "em_andamento", "concluida")
 VALID_RECURRENCES = ("nenhuma", "diaria", "semanal", "mensal")
 PER_PAGE = 8
-AUTH_REQUIRED = os.environ.get("AUTH_REQUIRED", "0").lower() not in ("0", "false", "no")
-ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
+AUTH_REQUIRED = True
 API_TOKEN = os.environ.get("API_TOKEN", "")
+LOGIN_MAX_ATTEMPTS = max(3, int(os.environ.get("LOGIN_MAX_ATTEMPTS", "5") or 5))
+LOGIN_RATE_WINDOW = max(60, int(os.environ.get("LOGIN_RATE_WINDOW_SECONDS", "300") or 300))
+LOGIN_LOCKOUT = max(60, int(os.environ.get("LOGIN_LOCKOUT_SECONDS", "900") or 900))
+MIN_PASSWORD_LENGTH = max(12, int(os.environ.get("MIN_PASSWORD_LENGTH", "12") or 12))
+_login_attempts = {}
+_login_attempts_lock = threading.Lock()
 
 # Optional external model (OpenAI-compatible API). Without a key, the assistant
 # uses the local conversational engine.
@@ -63,19 +102,87 @@ def t(key, **kwargs):
     return text.format(**kwargs) if kwargs else text
 
 
+def admin_account_count():
+    return User.query.count()
+
+
+def admin_account_configured():
+    return admin_account_count() == 1
+
+
 def current_user():
     uid = session.get("user_id")
     if not uid:
         return None
+    if not admin_account_configured():
+        return None
     return db.session.get(User, uid)
+
+
+def generate_csrf_token():
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+
+def safe_next_url(target):
+    if not target:
+        return None
+    parsed = urlsplit(target)
+    if parsed.scheme or parsed.netloc or not target.startswith("/") or target.startswith("//"):
+        return None
+    return target
+
+
+def login_rate_key():
+    return request.remote_addr or "unknown"
+
+
+def login_rate_remaining(key):
+    now = time.monotonic()
+    with _login_attempts_lock:
+        state = _login_attempts.get(key)
+        if not state:
+            return 0
+        if state["blocked_until"] > now:
+            return max(1, int(state["blocked_until"] - now))
+        state["timestamps"] = [
+            stamp for stamp in state["timestamps"] if now - stamp < LOGIN_RATE_WINDOW
+        ]
+        if not state["timestamps"]:
+            _login_attempts.pop(key, None)
+        return 0
+
+
+def record_login_failure(key):
+    now = time.monotonic()
+    with _login_attempts_lock:
+        state = _login_attempts.setdefault(
+            key, {"timestamps": [], "blocked_until": 0.0}
+        )
+        state["timestamps"] = [
+            stamp for stamp in state["timestamps"] if now - stamp < LOGIN_RATE_WINDOW
+        ]
+        state["timestamps"].append(now)
+        if len(state["timestamps"]) >= LOGIN_MAX_ATTEMPTS:
+            state["blocked_until"] = now + LOGIN_LOCKOUT
+
+
+def clear_login_failures(key):
+    with _login_attempts_lock:
+        _login_attempts.pop(key, None)
 
 
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not AUTH_REQUIRED:
-            return view(*args, **kwargs)
         if not current_user():
+            if not admin_account_configured():
+                if request.path.startswith("/api/"):
+                    return jsonify({"error": "Administrator account is not configured"}), 503
+                return redirect(url_for("login", next=request.path))
             if request.path.startswith("/api/"):
                 return jsonify({"error": "Authentication required"}), 401
             return redirect(url_for("login", next=request.path))
@@ -83,14 +190,18 @@ def login_required(view):
     return wrapped
 
 
+def valid_api_token_request():
+    token = request.headers.get("X-API-Token", "")
+    return bool(API_TOKEN and token and compare_digest(token, API_TOKEN))
+
+
 def api_auth_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if API_TOKEN:
-            token = request.headers.get("X-API-Token") or request.args.get("token")
-            if token != API_TOKEN:
+            if not valid_api_token_request():
                 return jsonify({"error": "Invalid or missing API token"}), 401
-        elif AUTH_REQUIRED and not current_user():
+        elif not current_user():
             return jsonify({"error": "Authentication required"}), 401
         return view(*args, **kwargs)
     return wrapped
@@ -175,6 +286,9 @@ def inject_i18n():
         "date_format": DATE_FORMATS.get(get_lang(), DATE_FORMATS[DEFAULT_LANGUAGE]),
         "current_user": current_user(),
         "auth_required": AUTH_REQUIRED,
+        "admin_configured": admin_account_configured(),
+        "csrf_token": generate_csrf_token,
+        "min_password_length": MIN_PASSWORD_LENGTH,
         "unread_notifications": unread,
         "valid_statuses": VALID_STATUSES,
         "valid_priorities": VALID_PRIORITIES,
@@ -317,10 +431,6 @@ def ensure_schema():
     cols = {row[1] for row in db.session.execute(db.text("PRAGMA table_info(tasks)")).fetchall()}
     if "recurrence" not in cols:
         db.session.execute(db.text("ALTER TABLE tasks ADD COLUMN recurrence VARCHAR(10) NOT NULL DEFAULT 'nenhuma'"))
-        db.session.commit()
-    # ensure admin user exists when auth enabled
-    if AUTH_REQUIRED and not User.query.filter_by(username=ADMIN_USER).first():
-        db.session.add(User(username=ADMIN_USER, password_hash=generate_password_hash(ADMIN_PASSWORD)))
         db.session.commit()
 
 
@@ -1371,7 +1481,7 @@ def maybe_create_recurrence(task):
 @app.route("/edit/<int:task_id>", methods=["GET", "POST"])
 @login_required
 def edit(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     if request.method == "POST":
         title = request.form.get("title", "").strip()
         if not title:
@@ -1402,7 +1512,7 @@ def edit(task_id):
 @app.route("/task/<int:task_id>")
 @login_required
 def task_detail(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     activities = task.activities.limit(30).all()
     comments = task.comments.limit(50).all()
     return render_template("task_detail.html", task=task, activities=activities, comments=comments)
@@ -1411,7 +1521,7 @@ def task_detail(task_id):
 @app.route("/toggle/<int:task_id>", methods=["POST"])
 @login_required
 def toggle(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     if task.status == "concluida":
         task.status = "pendente"
     else:
@@ -1430,7 +1540,7 @@ def toggle(task_id):
 @app.route("/task/<int:task_id>/status/<status>", methods=["POST"])
 @login_required
 def set_status(task_id, status):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     if status not in VALID_STATUSES:
         flash(t("flash.invalid_status"), "error")
         return redirect(request.referrer or url_for("tasks"))
@@ -1447,7 +1557,7 @@ def set_status(task_id, status):
 @app.route("/delete/<int:task_id>", methods=["POST"])
 @login_required
 def delete(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     for att in task.attachments:
         try:
             os.remove(os.path.join(app.config["UPLOAD_FOLDER"], att.stored_name))
@@ -1501,7 +1611,7 @@ def bulk_action():
 @app.route("/task/<int:task_id>/subtasks", methods=["POST"])
 @login_required
 def add_subtask(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     title = (request.form.get("title") or "").strip()
     if title:
         db.session.add(Subtask(task_id=task.id, title=title[:200]))
@@ -1513,7 +1623,7 @@ def add_subtask(task_id):
 @app.route("/subtasks/<int:subtask_id>/toggle", methods=["POST"])
 @login_required
 def toggle_subtask(subtask_id):
-    sub = Subtask.query.get_or_404(subtask_id)
+    sub = get_model_or_404(Subtask, subtask_id)
     sub.done = not sub.done
     log_activity(sub.task_id, "subtask_toggled", f"{sub.title}: {'done' if sub.done else 'open'}")
     db.session.commit()
@@ -1523,7 +1633,7 @@ def toggle_subtask(subtask_id):
 @app.route("/subtasks/<int:subtask_id>/delete", methods=["POST"])
 @login_required
 def delete_subtask(subtask_id):
-    sub = Subtask.query.get_or_404(subtask_id)
+    sub = get_model_or_404(Subtask, subtask_id)
     tid = sub.task_id
     db.session.delete(sub)
     log_activity(tid, "subtask_deleted", sub.title)
@@ -1534,7 +1644,7 @@ def delete_subtask(subtask_id):
 @app.route("/task/<int:task_id>/comments", methods=["POST"])
 @login_required
 def add_comment(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     body = (request.form.get("body") or "").strip()
     author = (request.form.get("author") or (current_user().username if current_user() else "user")).strip() or "user"
     if body:
@@ -1547,7 +1657,7 @@ def add_comment(task_id):
 @app.route("/comments/<int:comment_id>/delete", methods=["POST"])
 @login_required
 def delete_comment(comment_id):
-    comment = Comment.query.get_or_404(comment_id)
+    comment = get_model_or_404(Comment, comment_id)
     tid = comment.task_id
     db.session.delete(comment)
     db.session.commit()
@@ -1568,7 +1678,7 @@ def kanban():
 @app.route("/kanban/move/<int:task_id>", methods=["POST"])
 @login_required
 def kanban_move(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     status = request.form.get("status") or (request.get_json(silent=True) or {}).get("status")
     if status not in VALID_STATUSES:
         if request.is_json or request.headers.get("X-Requested-With") == "fetch":
@@ -1722,7 +1832,7 @@ def calendar_view():
 @app.route("/calendar/reschedule/<int:task_id>", methods=["POST"])
 @login_required
 def calendar_reschedule(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     due_date, ok = parse_due_date(request.form.get("due_date", ""))
     if not ok:
         flash(t("flash.invalid_date"), "error")
@@ -1824,28 +1934,75 @@ def notifications_read():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    if not AUTH_REQUIRED:
-        return redirect(url_for("index"))
+    if current_user():
+        return redirect(safe_next_url(request.args.get("next")) or url_for("tasks"))
+    configured = admin_account_configured()
     if request.method == "POST":
+        if not configured:
+            flash(t("flash.admin_not_configured"), "error")
+            return render_template("login.html", admin_configured=False), 503
         username = (request.form.get("username") or "").strip()
         password = request.form.get("password") or ""
-        user = User.query.filter_by(username=username).first()
-        if user and user.check_password(password):
+        rate_key = login_rate_key()
+        remaining = login_rate_remaining(rate_key)
+        if remaining:
+            flash(t("flash.login_rate_limited"), "error")
+            return render_template("login.html", admin_configured=True), 429
+        user = User.query.filter(db.func.lower(User.username) == username.casefold()).first()
+        valid_password = False
+        if user:
+            try:
+                valid_password = user.check_password(password)
+            except (TypeError, ValueError):
+                valid_password = False
+        if valid_password:
+            clear_login_failures(rate_key)
+            # Clear the pre-authentication session to prevent session fixation.
+            session.clear()
+            session.permanent = True
             session["user_id"] = user.id
             session["username"] = user.username
+            session["_last_activity"] = time.time()
+            session["_csrf_token"] = secrets.token_urlsafe(32)
             flash(t("flash.logged_in"), "success")
-            nxt = request.args.get("next") or url_for("tasks")
+            nxt = safe_next_url(request.args.get("next")) or url_for("tasks")
             return redirect(nxt)
+        record_login_failure(rate_key)
         flash(t("flash.login_failed"), "error")
-    return render_template("login.html")
+        return render_template("login.html", admin_configured=True), 401
+    return render_template("login.html", admin_configured=configured)
 
 
-@app.route("/logout", methods=["POST", "GET"])
+@app.route("/logout", methods=["POST"])
 def logout():
-    session.pop("user_id", None)
-    session.pop("username", None)
+    session.clear()
     flash(t("flash.logged_out"), "success")
     return redirect(url_for("index"))
+
+
+@app.route("/account/password", methods=["GET", "POST"])
+@login_required
+def account_password():
+    user = current_user()
+    if request.method == "POST":
+        current_password = request.form.get("current_password") or ""
+        new_password = request.form.get("new_password") or ""
+        confirmation = request.form.get("confirm_password") or ""
+        if not user or not user.check_password(current_password):
+            flash(t("flash.password_current_invalid"), "error")
+            return render_template("change_password.html"), 400
+        if len(new_password) < MIN_PASSWORD_LENGTH:
+            flash(t("flash.password_too_short", length=MIN_PASSWORD_LENGTH), "error")
+            return render_template("change_password.html"), 400
+        if new_password != confirmation:
+            flash(t("flash.password_mismatch"), "error")
+            return render_template("change_password.html"), 400
+        user.password_hash = generate_password_hash(new_password)
+        db.session.commit()
+        session.clear()
+        flash(t("flash.password_changed"), "success")
+        return redirect(url_for("login"))
+    return render_template("change_password.html")
 
 
 @app.route("/api/tasks", methods=["GET"])
@@ -1865,7 +2022,7 @@ def api_tasks():
 @app.route("/api/tasks/<int:task_id>", methods=["GET"])
 @api_auth_required
 def api_task(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     data = task.to_dict()
     data["activities"] = [{"id": a.id, "action": a.action, "detail": a.detail, "created_at": a.created_at.isoformat()} for a in task.activities.limit(50)]
     return data
@@ -1908,7 +2065,7 @@ def api_create_task():
 @app.route("/api/tasks/<int:task_id>", methods=["PUT", "PATCH"])
 @api_auth_required
 def api_update_task(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     data = request.get_json(silent=True) or {}
     if "title" in data:
         title = (data.get("title") or "").strip()
@@ -1958,7 +2115,7 @@ def api_update_task(task_id):
 @app.route("/api/tasks/<int:task_id>", methods=["DELETE"])
 @api_auth_required
 def api_delete_task(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_model_or_404(Task, task_id)
     db.session.delete(task)
     db.session.commit()
     return {"deleted": task_id}
@@ -1990,6 +2147,7 @@ def api_notifications():
     return {"notifications": [{"id": n.id, "message": n.message, "kind": n.kind, "read": n.read, "created_at": n.created_at.isoformat()} for n in items]}
 
 @app.route("/uploads/<path:filename>")
+@login_required
 def uploaded_file(filename):
     return send_from_directory(app.config["UPLOAD_FOLDER"], filename)
 
@@ -2000,8 +2158,9 @@ def favicon():
 
 
 @app.route("/attachments/<int:attachment_id>/delete", methods=["POST"])
+@login_required
 def delete_attachment(attachment_id):
-    attachment = Attachment.query.get_or_404(attachment_id)
+    attachment = get_model_or_404(Attachment, attachment_id)
     task_id = attachment.task_id
     try:
         os.remove(os.path.join(app.config["UPLOAD_FOLDER"], attachment.stored_name))
@@ -2013,7 +2172,8 @@ def delete_attachment(attachment_id):
     return redirect(url_for("edit", task_id=task_id))
 
 
-@app.route("/notify/overdue", methods=["POST", "GET"])
+@app.route("/notify/overdue", methods=["POST"])
+@login_required
 def notify_overdue():
     ok, message = send_overdue_emails()
     flash(message, "success" if ok else "error")
@@ -2149,7 +2309,9 @@ def ensure_db_and_notifications():
             ensure_schema()
         app.config["_SCHEMA_READY"] = True
     endpoint = request.endpoint or ""
-    if endpoint.startswith("static") or endpoint == "favicon":
+    if endpoint.startswith("static") or endpoint in {"favicon", "service_worker", "index", "login"}:
+        return
+    if not current_user():
         return
     try:
         generate_due_notifications()
@@ -2158,10 +2320,65 @@ def ensure_db_and_notifications():
         db.session.rollback()
 
 
+@app.before_request
+def enforce_session_security():
+    endpoint = request.endpoint or ""
+    if session.get("user_id"):
+        user = current_user()
+        if user is None:
+            session.clear()
+        else:
+            now = time.time()
+            last_activity = session.get("_last_activity")
+            if last_activity is not None and now - float(last_activity) > app.config["SESSION_IDLE_TIMEOUT"]:
+                session.clear()
+                if request.path.startswith("/api/"):
+                    return jsonify({"error": "Session expired"}), 401
+                flash(t("flash.session_expired"), "error")
+                return redirect(url_for("login", next=request.path))
+            session.permanent = True
+            session["_last_activity"] = now
+
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        return
+    if endpoint == "login":
+        needs_csrf = True
+    elif valid_api_token_request():
+        needs_csrf = False
+    elif current_user():
+        needs_csrf = True
+    else:
+        # Unauthenticated private requests are rejected by their route
+        # decorators; CSRF validation is not useful before authentication.
+        needs_csrf = False
+    if not needs_csrf:
+        return
+
+    expected = session.get("_csrf_token")
+    supplied = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token")
+    if not expected or not supplied or not compare_digest(str(supplied), str(expected)):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Invalid or missing CSRF token"}), 400
+        abort(400, description="Invalid or missing CSRF token")
+
+
+@app.after_request
+def apply_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if not request.path.startswith("/static/") and request.endpoint not in {"favicon", "service_worker"}:
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("Pragma", "no-cache")
+    if request.is_secure:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
+
+
 if __name__ == "__main__":
     with app.app_context():
         ensure_schema()
-    debug = os.environ.get("FLASK_DEBUG", "1").lower() not in ("0", "false", "no")
-    host = os.environ.get("HOST", "0.0.0.0")
+    debug = env_bool("FLASK_DEBUG", False)
+    host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "5000"))
     app.run(debug=debug, host=host, port=port)
