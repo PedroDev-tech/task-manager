@@ -172,7 +172,8 @@
   </details>
 
   <div class="import-export-row">
-    <form method="POST" action="{{ url_for('import_tasks') }}" enctype="multipart/form-data" class="import-form">
+        <form method="POST" action="{{ url_for('import_tasks') }}" enctype="multipart/form-data" class="import-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="import-label" for="importFile">{{ t('import.label') }}</label>
       <label class="file-picker" for="importFile" data-file-picker data-empty="{{ t('file.no_selection') }}">
         <input type="file" id="importFile" name="file" accept=".csv,.json" required class="file-input-native">
@@ -187,6 +188,7 @@
 
 {% if tasks %}
 <form method="POST" action="{{ url_for('bulk_action') }}" id="bulkForm">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="bulk-bar">
     <label class="check-inline"><input type="checkbox" id="selectAll"> <span id="selectedCount">0</span> {{ t('bulk.selected') }}</label>
     <select name="action" class="search-input bulk-select">
@@ -214,6 +216,7 @@
       <div class="task-header">
         <label class="task-select"><input type="checkbox" name="task_ids" value="{{ task.id }}" class="task-select-cb" aria-label="{{ t('task.select') }}"></label>
         <form method="POST" action="{{ url_for('toggle', task_id=task.id) }}" class="toggle-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="toggle-btn {{ 'checked' if task.status == 'concluida' }}" aria-label="{{ t('task.reopen') if task.status == 'concluida' else t('task.mark_done') }}" title="{{ t('task.reopen') if task.status == 'concluida' else t('task.mark_done') }}">{{ '✓' if task.status == 'concluida' else '○' }}</button>
         </form>
         <h3 class="task-title {{ 'title-done' if task.status == 'concluida' }}"><a href="{{ url_for('task_detail', task_id=task.id) }}" class="task-title-link">{{ task.title }}</a></h3>
@@ -242,6 +245,7 @@
         <a href="{{ url_for('edit', task_id=task.id) }}" class="btn btn-sm btn-ghost btn-icon-action" aria-label="{{ t('task.edit') }}" title="{{ t('task.edit') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></a>
         <a href="{{ url_for('task_detail', task_id=task.id) }}" class="btn btn-sm btn-ghost">{{ t('task.open') }}</a>
         <form method="POST" action="{{ url_for('delete', task_id=task.id) }}" class="task-delete-form" onsubmit="return this.dataset.confirmed === 'true' || confirm({{ t('task.confirm_delete')|tojson|forceescape }})">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-sm btn-danger btn-icon-action" data-delete-trigger aria-label="{{ t('task.delete') }}" title="{{ t('task.delete') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg></button>
           <div class="delete-confirm-actions" data-delete-actions hidden>
             <span class="delete-confirm-prompt" aria-live="polite">{{ t('task.confirm_delete') }}</span>

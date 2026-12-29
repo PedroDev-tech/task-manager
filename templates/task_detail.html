@@ -15,6 +15,7 @@
   <div class="detail-actions">
     <a href="{{ url_for('edit', task_id=task.id) }}" class="btn btn-ghost">{{ t('task.edit') }}</a>
     <form method="POST" action="{{ url_for('toggle', task_id=task.id) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="btn btn-primary">{{ t('task.mark_done') if task.status != 'concluida' else t('task.reopen') }}</button>
     </form>
   </div>
@@ -45,6 +46,7 @@
       {% for s in ['pendente','em_andamento','concluida'] %}
       {% if s != task.status %}
       <form method="POST" action="{{ url_for('set_status', task_id=task.id, status=s) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn-sm btn-ghost" type="submit">{{ t('detail.move_to') }} {{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[s]) }}</button>
       </form>
       {% endif %}
@@ -63,10 +65,12 @@
       {% for st in task.subtasks %}
       <li class="subtask-item {{ 'done' if st.done }}">
         <form method="POST" action="{{ url_for('toggle_subtask', subtask_id=st.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="toggle-btn {{ 'checked' if st.done }}">{{ '✓' if st.done else '○' }}</button>
         </form>
         <span>{{ st.title }}</span>
         <form method="POST" action="{{ url_for('delete_subtask', subtask_id=st.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-sm btn-ghost">×</button>
         </form>
       </li>
@@ -75,6 +79,7 @@
       {% endfor %}
     </ul>
     <form method="POST" action="{{ url_for('add_subtask', task_id=task.id) }}" class="inline-add-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="text" name="title" class="search-input" placeholder="{{ t('detail.add_subtask') }}" maxlength="200">
       <button class="btn btn-sm btn-primary" type="submit">+</button>
     </form>
@@ -107,6 +112,7 @@
       <li>
         <a href="{{ url_for('uploaded_file', filename=att.stored_name) }}" target="_blank">{{ att.filename }}</a>
         <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-sm btn-danger">x</button>
         </form>
       </li>
@@ -123,13 +129,14 @@
       <div class="comment-item">
         <div class="comment-head"><strong>{{ c.author }}</strong><span>{{ c.created_at.strftime(date_format) }}</span></div>
         <p>{{ c.body }}</p>
-        <form method="POST" action="{{ url_for('delete_comment', comment_id=c.id) }}"><button class="btn btn-sm btn-ghost" type="submit">{{ t('task.delete') }}</button></form>
+      <form method="POST" action="{{ url_for('delete_comment', comment_id=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-ghost" type="submit">{{ t('task.delete') }}</button></form>
       </div>
       {% else %}
       <p class="page-sub">{{ t('detail.no_comments') }}</p>
       {% endfor %}
     </div>
     <form method="POST" action="{{ url_for('add_comment', task_id=task.id) }}" class="task-form comment-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="form-group"><label>{{ t('detail.author') }}</label><input name="author" value="{{ current_user.username if current_user else 'user' }}"></div>
       <div class="form-group"><label>{{ t('detail.comment') }}</label><textarea name="body" rows="3" required></textarea></div>
       <button class="btn btn-primary btn-sm" type="submit">{{ t('detail.add_comment') }}</button>

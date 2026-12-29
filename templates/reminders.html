@@ -13,6 +13,7 @@
 </section>
 <div class="reminder-card">
     <form method="POST" class="task-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="reminder-row">
             <div class="reminder-field form-group">
                 <label for="days">{{ t('reminder.days') }}</label>

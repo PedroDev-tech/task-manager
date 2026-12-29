@@ -38,6 +38,7 @@
   </div>
 
   <form method="POST" class="task-form" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-group">
       <label for="title">{{ t('form.label_title') }}</label>
       <input type="text" id="title" name="title" value="{{ task.title if task else prefill.get('title','') }}" required maxlength="200" placeholder="{{ t('form.ph_title') }}">
@@ -110,6 +111,7 @@
         <li>
           <a href="{{ url_for('uploaded_file', filename=att.stored_name) }}" target="_blank">{{ att.filename }}</a>
           <form method="POST" action="{{ url_for('delete_attachment', attachment_id=att.id) }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-sm btn-danger">x</button>
           </form>
         </li>

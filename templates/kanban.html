@@ -43,6 +43,7 @@
         </div>
         <div class="kanban-card-actions">
           <form method="POST" action="{{ url_for('kanban_move', task_id=task.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <select name="status" class="kanban-move-select" aria-label="{{ t('detail.move_to') }}">
               {% for s in ['pendente','em_andamento','concluida'] %}
               <option value="{{ s }}" {{ 'selected' if task.status == s }}>{{ t({'pendente':'status.pending','em_andamento':'status.in_progress','concluida':'status.done'}[s]) }}</option>
