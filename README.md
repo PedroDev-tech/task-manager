@@ -33,7 +33,7 @@ Aplicação web de gerenciamento de tarefas construída com **Flask** e **Flask-
 - **Notificações por e-mail** de tarefas atrasadas (`/notify/overdue`), via console ou SMTP.
 - **PWA** — manifesto, service worker, cache de shell/assets, navegação com fallback offline e opção de instalar como aplicativo.
 - **API REST (JSON)** com CRUD, bulk e endpoints do assistente.
-- **Autenticação opcional** por sessão (`AUTH_REQUIRED`) e proteção da API por token (`API_TOKEN`).
+- **Autenticação obrigatória** por sessão, com uma única conta administrativa e proteção adicional opcional da API por token (`API_TOKEN`).
 - **Internacionalização** Português/Inglês (i18n próprio, sem dependências extras).
 - **Tema claro/escuro** e **sidebar colapsável**, com preferência salva no navegador.
 - **Acessibilidade** — skip link, foco visível, ARIA, live regions, suporte a `prefers-reduced-motion` e mensagens de feedback (flash).
@@ -55,6 +55,7 @@ Aplicação web de gerenciamento de tarefas construída com **Flask** e **Flask-
 ```
 task-manager/
 ├── app.py                       # Aplicação principal (rotas, modelos, API e motor do assistente)
+├── manage.py                    # Inicialização e alteração da conta administrativa
 ├── i18n.py                      # Traduções (Português/Inglês), formatos de data e idioma padrão
 ├── tests.py                     # Testes automatizados (unittest)
 ├── slides.html                  # Apresentação do projeto (reveal.js)
@@ -79,7 +80,8 @@ task-manager/
 │   ├── ai_chat.html             # Chat do assistente
 │   ├── notifications.html       # Notificações in-app
 │   ├── reminders.html           # Envio de lembretes
-│   └── login.html               # Login (quando AUTH_REQUIRED=1)
+│   ├── login.html               # Login obrigatório
+│   └── change_password.html     # Alteração autenticada da senha
 ├── uploads/                     # Arquivos anexados (gerado em tempo de execução)
 └── instance/
     └── tasks.db                 # Banco de dados SQLite (gerado automaticamente)
@@ -112,30 +114,60 @@ source .venv/bin/activate       # Linux/macOS
 pip install -r requirements.txt
 ```
 
-### 4. Executar a aplicação
+### 4. Configurar a chave de sessão
+
+`SECRET_KEY` é obrigatória e nunca deve ser publicada. Gere uma chave forte e
+configure-a no ambiente do processo:
+
+```bash
+export SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+```
+
+Use sempre a mesma chave em reinicializações; trocá-la invalida as sessões
+existentes.
+
+### 5. Criar a única conta administrativa
+
+O sistema não cria usuário ou senha padrão e não possui cadastro público.
+Execute o comando abaixo; a senha será solicitada sem aparecer no terminal:
+
+```bash
+python manage.py init-admin --username seu-email-ou-usuario
+```
+
+Para alterar a senha depois, use:
+
+```bash
+python manage.py change-password
+```
+
+Também é possível alterar a senha pela área autenticada em **Alterar senha**.
+
+### 6. Executar a aplicação
 
 ```bash
 python app.py
 ```
 
-O servidor inicia em `http://0.0.0.0:5000`. Acesse no navegador:
+Por padrão, o servidor escuta somente no computador local:
 
 ```
 http://localhost:5000
 ```
 
-> O banco de dados (`instance/tasks.db`) e a pasta `uploads/` são criados na primeira execução. O service worker é registrado automaticamente em navegadores compatíveis (PWA funciona melhor em `localhost` ou HTTPS).
+> O banco de dados (`instance/tasks.db`) e a pasta `uploads/` são criados na primeira execução. O service worker é registrado automaticamente em navegadores compatíveis (PWA funciona melhor em `localhost` ou HTTPS). Sem uma conta administrativa configurada, as páginas privadas permanecem bloqueadas.
 
 ### Acesso pelo celular (mesma rede Wi-Fi)
 
-O servidor já escuta em todas as interfaces (`0.0.0.0`). Para abrir no celular:
+Somente habilite acesso pela rede de forma explícita, configurando `HOST=0.0.0.0`.
+Para abrir no celular:
 
 1. Conecte o celular na **mesma rede** do computador.
 2. Descubra o IP local do computador (ex.: no Linux: `hostname -I`; no Windows: `ipconfig`).
 3. No navegador do celular, acesse `http://<IP_DO_COMPUTADOR>:5000` — por exemplo, neste ambiente o IP local é `172.25.140.21`, então a URL é `http://172.25.140.21:5000`.
 4. Se não conectar, verifique o firewall do computador liberando a porta `5000` (TCP).
 
-Você pode trocar a porta/host com as variáveis `PORT` e `HOST` (ex.: `PORT=8000 python app.py`). Para uso fora da sua rede, Publique atrás de um proxy reverso/HTTPS ou use um túnel; evite expor o servidor de desenvolvimento com `debug` ligado.
+Você pode trocar a porta/host com as variáveis `PORT` e `HOST` (ex.: `HOST=0.0.0.0 PORT=8000 python app.py`). Para uso fora da sua rede, publique atrás de um proxy reverso/HTTPS; nunca exponha o servidor de desenvolvimento diretamente.
 
 > Instalação/offline da PWA e câmera/geolocalização exigem `localhost` ou HTTPS. Em HTTP comum na rede local, o app funciona normalmente no navegador, mas recursos de PWA podem ficar limitados.
 
@@ -145,10 +177,16 @@ Defina as variáveis no ambiente da aplicação. Em uma instalação com systemd
 
 | Variável                 | Padrão                         | Descrição                                                                 |
 |--------------------------|--------------------------------|---------------------------------------------------------------------------|
-| `HOST`                   | `0.0.0.0`                      | Interface de escuta (use `0.0.0.0` para acessar pelo celular na rede)      |
+| `HOST`                   | `127.0.0.1`                    | Interface de escuta; use `0.0.0.0` somente quando o acesso em rede for intencional |
 | `PORT`                   | `5000`                         | Porta do servidor                                                         |
-| `FLASK_DEBUG`            | `1`                            | Modo debug do servidor (`1`/`0`)                                          |
-| `SECRET_KEY`             | aleatória por execução         | Chave de sessão do Flask                                                  |
+| `FLASK_DEBUG`            | `0`                            | Modo debug do servidor (`1`/`0`); mantenha `0` em uso real                 |
+| `SECRET_KEY`             | **obrigatória**                | Chave forte para assinar sessões; não use valor padrão                     |
+| `SESSION_COOKIE_SECURE`   | `0`                            | Use `1` quando a aplicação estiver atrás de HTTPS                          |
+| `SESSION_IDLE_TIMEOUT_MINUTES` | `30`                       | Expiração da sessão por inatividade                                        |
+| `LOGIN_MAX_ATTEMPTS`     | `5`                            | Tentativas falhas permitidas por janela e endereço                         |
+| `LOGIN_RATE_WINDOW_SECONDS` | `300`                       | Janela da limitação de login                                               |
+| `LOGIN_LOCKOUT_SECONDS`  | `900`                          | Bloqueio após exceder tentativas                                            |
+| `MIN_PASSWORD_LENGTH`    | `12`                           | Tamanho mínimo da senha administrativa                                     |
 | `DATABASE_URL`           | `sqlite:///tasks.db`           | URI do banco de dados                                                     |
 | `UPLOAD_FOLDER`          | `./uploads`                    | Pasta de armazenamento dos anexos                                        |
 | `MAX_CONTENT_LENGTH`     | `5242880` (5 MB)               | Tamanho máximo de upload, em bytes                                       |
@@ -162,15 +200,34 @@ Defina as variáveis no ambiente da aplicação. Em uma instalação com systemd
 | `AUTO_REMINDERS`         | `0`                            | Envio automático de lembretes em segundo plano (`1`/`0`, best-effort)     |
 | `AUTO_REMINDERS_MINUTES` | `60`                           | Intervalo mínimo entre execuções automáticas (mínimo efetivo: 5 min)      |
 | `REMINDER_DAYS_BEFORE`   | `1`                            | Dias de antecedência dos lembretes automáticos                            |
-| `AUTH_REQUIRED`          | `0`                            | Exige login por sessão (`1`/`0`)                                          |
-| `ADMIN_USER`             | `admin`                        | Usuário admin criado automaticamente quando `AUTH_REQUIRED=1`             |
-| `ADMIN_PASSWORD`         | `admin`                        | Senha do usuário admin (altere em produção)                               |
-| `API_TOKEN`              | —                              | Token para a API via header `X-API-Token` ou query `?token=`              |
+| `API_TOKEN`              | —                              | Token opcional para a API via header `X-API-Token` (nunca em URL)           |
 | `AI_API_KEY`             | —                              | Chave de API de modelo (OpenAI-compatible). Sem chave, o chat usa o modo local |
 | `OPENAI_API_KEY`         | —                              | Alternativa a `AI_API_KEY`                                                |
 | `AI_BASE_URL`            | `https://api.openai.com/v1`    | Base URL da API de chat                                                   |
 | `AI_MODEL`               | `gpt-4o-mini`                  | Modelo usado quando a API está configurada                                |
 | `AI_TIMEOUT`             | `15`                           | Timeout em segundos para chamadas ao modelo                               |
+
+## Segurança e conta administrativa
+
+- Existe somente uma conta na tabela `users`; não há cadastro público nem
+  criação automática de `admin/admin`.
+- `python manage.py init-admin` cria a conta inicial e armazena somente o hash
+  Werkzeug da senha. `python manage.py change-password` permite recuperação
+  administrativa pelo terminal, sem e-mail público.
+- Todas as páginas, uploads, downloads e ações internas exigem a sessão
+  autenticada; APIs exigem essa sessão ou o `API_TOKEN` configurado no backend.
+  A landing page, arquivos estáticos e a tela de login são os únicos recursos públicos.
+- Sessões usam cookies `HttpOnly`, `SameSite=Lax`, expiração por inatividade,
+  rotação após login e proteção CSRF em formulários e requisições mutáveis.
+- Tentativas de login são limitadas por endereço; credenciais incorretas
+  recebem resposta genérica. Tokens de API são aceitos somente no header
+  `X-API-Token`.
+- `AI_API_KEY`, `OPENAI_API_KEY`, `API_TOKEN` e credenciais SMTP permanecem no
+  backend via variáveis de ambiente e nunca são inseridos em HTML, JavaScript,
+  URLs ou logs. O service worker não armazena páginas autenticadas.
+- Para uso pessoal, mantenha `HOST=127.0.0.1`. Se HTTPS for utilizado,
+  configure `SESSION_COOKIE_SECURE=1`; login não substitui firewall, proxy ou
+  outras proteções de rede.
 
 ## Rotas e endpoints
 
@@ -198,13 +255,15 @@ Defina as variáveis no ambiente da aplicação. Em uma instalação com systemd
 | POST     | `/import`                       | Importação CSV/JSON                                          |
 | GET      | `/reminders`                    | Página de envio de lembretes                                 |
 | POST     | `/reminders`                    | Envia lembretes (campo `days`)                               |
-| POST/GET | `/notify/overdue`               | Dispara notificação de tarefas atrasadas                     |
+| POST     | `/notify/overdue`               | Dispara notificação de tarefas atrasadas                     |
 | GET      | `/notifications`                | Notificações in-app                                          |
 | POST     | `/notifications/read`           | Marca todas como lidas                                       |
 | GET      | `/ai`                           | Página do assistente conversacional                          |
-| GET/POST | `/login`, `/logout`             | Autenticação (quando `AUTH_REQUIRED=1`)                      |
-| GET      | `/uploads/<filename>`           | Download de um anexo                                         |
-| POST     | `/attachments/<id>/delete`      | Remove um anexo                                              |
+| GET/POST | `/login`                        | Autenticação obrigatória                                     |
+| POST     | `/logout`                       | Invalida a sessão atual                                      |
+| GET      | `/account/password`             | Formulário autenticado para alterar a senha                 |
+| GET      | `/uploads/<filename>`           | Download autenticado de um anexo                             |
+| POST     | `/attachments/<id>/delete`      | Remove um anexo autenticado                                  |
 | GET      | `/favicon.ico`                  | Favicon da aplicação                                         |
 | GET      | `/service-worker.js`            | Service worker (PWA)                                         |
 
@@ -279,19 +338,23 @@ Exemplo de resposta:
 }
 ```
 
-Exemplo de criação via API:
+Exemplo de criação via API (com `API_TOKEN` configurado):
 
 ```bash
 curl -X POST http://localhost:5000/api/tasks \
   -H "Content-Type: application/json" \
+  -H "X-API-Token: seu-token" \
   -d '{"title": "Estudar Flask", "priority": "alta", "tags": ["estudo"]}'
 ```
 
-Com `API_TOKEN` configurado:
+Com `API_TOKEN` configurado, envie-o somente no header (nunca em query string):
 
 ```bash
 curl -H "X-API-Token: seu-token" http://localhost:5000/api/tasks
 ```
+
+Sem `API_TOKEN`, as APIs exigem a sessão autenticada do administrador e os
+requests mutáveis também precisam do token CSRF da sessão.
 
 ## Modelo de dados
 
@@ -323,7 +386,7 @@ Relações: `tags` (N:N via `task_tags`), `attachments`, `subtasks`, `comments`,
 | Tabela            | Campos principais                                                                 | Descrição                                      |
 |-------------------|-----------------------------------------------------------------------------------|------------------------------------------------|
 | `tags`            | `id`, `name` (único)                                                              | Etiquetas reutilizáveis                        |
-| `users`           | `id`, `username` (único), `password_hash`, `created_at`                          | Usuários (autenticação opcional)               |
+| `users`           | `id`, `username` (único), `password_hash`, `created_at`                          | Única conta administrativa                    |
 | `attachments`     | `id`, `task_id`, `filename`, `stored_name`, `created_at`                          | Arquivos anexados                              |
 | `subtasks`        | `id`, `task_id`, `title`, `done`, `created_at`                                    | Checklist da tarefa                            |
 | `comments`        | `id`, `task_id`, `author`, `body`, `created_at`                                   | Comentários                                    |
@@ -412,19 +475,18 @@ python3 tests.py
 python3 -m unittest
 ```
 
-Cobertura atual (**24 testes**): render da home, criação/listagem, validação de título e data, edição, toggle de status, exclusão, filtro por status, paginação, troca de idioma, CRUD da API e conversa do assistente (small talk, contexto, criação/confirmação de tarefas, fallback e resposta via modelo externo simulado).
+Cobertura atual inclui os fluxos de autenticação (acesso sem login, login correto/incorreto, logout, expiração, limitação de tentativas, CSRF e proteção de APIs/arquivos), preservação do SQLite, além de render da home, criação/listagem, validação de título e data, edição, toggle de status, exclusão, filtro por status, paginação, troca de idioma, CRUD da API e conversa do assistente.
 
 ## Observações
 
-- O `SECRET_KEY` é gerado aleatoriamente a cada execução (sessões são reiniciadas). Defina `SECRET_KEY` para sessões persistentes.
-- A aplicação roda em modo `debug=True` por padrão ao executar `app.py`. Para produção, desative o modo debug e use um servidor WSGI (ex.: Gunicorn).
+- O `SECRET_KEY` deve ser configurado no ambiente e mantido secreto. Trocá-lo invalida as sessões existentes.
+- A aplicação roda com `debug=False` e `HOST=127.0.0.1` por padrão. Para produção, use um servidor WSGI (ex.: Gunicorn) atrás de HTTPS.
 - O banco SQLite fica em `instance/tasks.db` e os anexos em `uploads/`; o schema é criado/gatilho de forma leve na primeira requisição (`ensure_schema`).
 - A PWA requer `localhost` ou HTTPS para registrar o service worker.
 - Não há build step nem dependências JavaScript: o front-end usa CSS e JS vanilla servidos diretamente pelo Flask.
 
 ## Melhorias futuras sugeridas
 
-- [ ] Autenticação multi-usuário com papéis/permissões
 - [ ] Testes automatizados para Kanban, insights, Pomodoro, PWA e notificações
 - [ ] Migrações de banco formais (ex.: Flask-Migrate)
 - [ ] Agendador externo (cron/worker) para lembretes em produção
