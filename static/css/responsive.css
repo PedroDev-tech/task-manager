@@ -495,10 +495,10 @@
     }
 
     .landing-hero {
-        margin-right: -1rem;
-        margin-left: -1rem;
-        padding-right: 1rem;
-        padding-left: 1rem;
+        margin-right: 0;
+        margin-left: 0;
+        padding-right: 0.75rem;
+        padding-left: 0.75rem;
     }
 
     .landing-hero h1 {
@@ -510,7 +510,7 @@
     }
 
     .landing-preview-window {
-        border-radius: var(--radius);
+        border-radius: calc(var(--landing-frame-radius) - 4px);
     }
 
     .landing-preview-chrome {
