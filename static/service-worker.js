@@ -1,7 +1,6 @@
-const CACHE_NAME = 'task-manager-shell-v8';
+const CACHE_NAME = 'task-manager-shell-v9';
 const SHELL = [
   '/',
-  '/tasks',
   '/static/style.css?v=55',
   '/static/css/tokens.css?v=55',
   '/static/css/base.css?v=55',
@@ -33,14 +32,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation: network-first, fallback to cached shell/home
+  // Navigation: never cache authenticated pages or API responses.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        if (url.pathname === '/') {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        }
         return res;
-      }).catch(() => caches.match(req).then((r) => r || caches.match('/tasks') || caches.match('/')))
+      }).catch(() => caches.match('/'))
     );
     return;
   }
